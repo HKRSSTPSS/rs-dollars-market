@@ -5,7 +5,7 @@
     "price": 2,
     "unit": "支",
     "category": "文具類",
-    "image": "/images/A01.webp",
+    "image": "./A01.webp",
     "id": "A01",
     "initial": 26,
     "alias": "螢光筆"
@@ -16,7 +16,7 @@
     "price": 5,
     "unit": "支",
     "category": "文具類",
-    "image": "/images/A02.webp",
+    "image": "./A02.webp",
     "id": "A02",
     "initial": 64,
     "alias": "可擦筆"
@@ -27,7 +27,7 @@
     "price": 5,
     "unit": "支",
     "category": "文具類",
-    "image": "/images/A03.webp",
+    "image": "./A03.webp",
     "id": "A03",
     "initial": 59,
     "alias": "卡皮巴拉雙頭螢光筆"
@@ -38,7 +38,7 @@
     "price": 5,
     "unit": "支",
     "category": "文具類",
-    "image": "/images/A04.webp",
+    "image": "./A04.webp",
     "id": "A04",
     "initial": 66,
     "alias": "原子筆"
@@ -49,7 +49,7 @@
     "price": 5,
     "unit": "件",
     "category": "文具類",
-    "image": "/images/A05.webp",
+    "image": "./A05.webp",
     "id": "A05",
     "initial": 56,
     "alias": "擦膠"
@@ -60,7 +60,7 @@
     "price": 5,
     "unit": "支",
     "category": "文具類",
-    "image": "/images/A06.webp",
+    "image": "./A06.webp",
     "id": "A06",
     "initial": 45,
     "alias": "鉛芯筆"
@@ -71,7 +71,7 @@
     "price": 5,
     "unit": "件",
     "category": "文具類",
-    "image": "/images/A07.webp",
+    "image": "./A07.webp",
     "id": "A07",
     "initial": 127,
     "alias": "塗改帶"
@@ -82,7 +82,7 @@
     "price": 8,
     "unit": "件",
     "category": "文具類",
-    "image": "/images/A08.webp",
+    "image": "./A08.webp",
     "id": "A08",
     "initial": 12,
     "alias": "三麗鷗甜甜圈擦膠"
@@ -93,7 +93,7 @@
     "price": 10,
     "unit": "本",
     "category": "文具類",
-    "image": "/images/A09.webp",
+    "image": "./A09.webp",
     "id": "A09",
     "initial": 29,
     "alias": "卡通A5筆記簿(32頁)"
@@ -104,7 +104,7 @@
     "price": 10,
     "unit": "套",
     "category": "文具類",
-    "image": "/images/A10.webp",
+    "image": "./A10.webp",
     "id": "A10",
     "initial": 17,
     "alias": "間尺(四件套)"
@@ -115,7 +115,7 @@
     "price": 10,
     "unit": "個",
     "category": "文具類",
-    "image": "/images/A11.webp",
+    "image": "./A11.webp",
     "id": "A11",
     "initial": 6,
     "alias": "文具套裝"
@@ -126,7 +126,7 @@
     "price": 15,
     "unit": "套",
     "category": "文具類",
-    "image": "/images/A12.webp",
+    "image": "./A12.webp",
     "id": "A12",
     "initial": 6,
     "alias": "卡通筆袋"
@@ -137,7 +137,7 @@
     "price": 15,
     "unit": "本",
     "category": "文具類",
-    "image": "/images/A13.webp",
+    "image": "./A13.webp",
     "id": "A13",
     "initial": 20,
     "alias": "B5筆記簿"
@@ -148,7 +148,7 @@
     "price": 15,
     "unit": "件",
     "category": "文具類",
-    "image": "/images/A14.webp",
+    "image": "./A14.webp",
     "id": "A14-C",
     "initial": 5,
     "alias": "Chiikawa紐扣文件夾"
@@ -159,7 +159,7 @@
     "price": 15,
     "unit": "件",
     "category": "文具類",
-    "image": "/images/A14.webp",
+    "image": "./A14.webp",
     "id": "A14-S",
     "initial": 3,
     "alias": "SANRIO紐扣文件夾"
@@ -170,7 +170,7 @@
     "price": 20,
     "unit": "盒",
     "category": "文具類",
-    "image": "/images/A15.webp",
+    "image": "./A15.webp",
     "id": "A15",
     "initial": 11,
     "alias": "12色木顏色"
@@ -181,7 +181,7 @@
     "price": 10,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B01.webp",
+    "image": "./B01.webp",
     "id": "B01",
     "initial": 27,
     "alias": "卡通拼砌積木"
@@ -192,7 +192,7 @@
     "price": 25,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B02.webp",
+    "image": "./B02.webp",
     "id": "B02",
     "initial": 8,
     "alias": "珠機妙算(Master Mind)"
@@ -203,7 +203,7 @@
     "price": 25,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B03.webp",
+    "image": "./B03.webp",
     "id": "B03",
     "initial": 8,
     "alias": "套娃過三關"
@@ -214,7 +214,7 @@
     "price": 25,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B04.webp",
+    "image": "./B04.webp",
     "id": "B04",
     "initial": 5,
     "alias": "立體飛行棋"
@@ -225,7 +225,7 @@
     "price": 25,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B05.webp",
+    "image": "./B05.webp",
     "id": "B05",
     "initial": 8,
     "alias": "重力四子棋(高16cm)"
@@ -236,7 +236,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B06.webp",
+    "image": "./B06.webp",
     "id": "B06",
     "initial": 8,
     "alias": "牛頭王"
@@ -247,7 +247,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B07.webp",
+    "image": "./B07.webp",
     "id": "B07",
     "initial": 8,
     "alias": "犯人在跳舞"
@@ -258,7 +258,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B08.webp",
+    "image": "./B08.webp",
     "id": "B08",
     "initial": 8,
     "alias": "炸彈貓咪"
@@ -269,7 +269,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B09.webp",
+    "image": "./B09.webp",
     "id": "B09",
     "initial": 8,
     "alias": "阿瓦隆"
@@ -280,7 +280,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B10.webp",
+    "image": "./B10.webp",
     "id": "B10",
     "initial": 8,
     "alias": "Q版大富翁世界之旅"
@@ -291,7 +291,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B11.webp",
+    "image": "./B11.webp",
     "id": "B11",
     "initial": 8,
     "alias": "智慧魔珠"
@@ -302,7 +302,7 @@
     "price": 30,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B12.webp",
+    "image": "./B12.webp",
     "id": "B12",
     "initial": 5,
     "alias": "花磚物語"
@@ -313,7 +313,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B13.webp",
+    "image": "./B13.webp",
     "id": "B13",
     "initial": 8,
     "alias": "國際象棋(28cm*28cm)"
@@ -324,7 +324,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B14.webp",
+    "image": "./B14.webp",
     "id": "B14",
     "initial": 10,
     "alias": "UNO"
@@ -335,7 +335,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B15.webp",
+    "image": "./B15.webp",
     "id": "B15",
     "initial": 8,
     "alias": "閃靈快手"
@@ -346,7 +346,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B16.webp",
+    "image": "./B16.webp",
     "id": "B16",
     "initial": 8,
     "alias": "中號方格遊戲(Blockus)"
@@ -357,7 +357,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B17.webp",
+    "image": "./B17.webp",
     "id": "B17",
     "initial": 5,
     "alias": "卡卡頌"
@@ -368,7 +368,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B18.webp",
+    "image": "./B18.webp",
     "id": "B18",
     "initial": 8,
     "alias": "卡牌大富翁"
@@ -379,7 +379,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B19.webp",
+    "image": "./B19.webp",
     "id": "B19",
     "initial": 8,
     "alias": "破冰企鵝"
@@ -390,7 +390,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B20.webp",
+    "image": "./B20.webp",
     "id": "B20",
     "initial": 8,
     "alias": "磁石跳棋(28cm*28cm)"
@@ -401,7 +401,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B21.webp",
+    "image": "./B21.webp",
     "id": "B21",
     "initial": 8,
     "alias": "圍棋/五子棋(28.5cm*28.5cm)"
@@ -412,7 +412,7 @@
     "price": 40,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B22.webp",
+    "image": "./B22.webp",
     "id": "B22",
     "initial": 8,
     "alias": "矮人金礦"
@@ -423,7 +423,7 @@
     "price": 60,
     "unit": "盒",
     "category": "桌遊類",
-    "image": "/images/B23.webp",
+    "image": "./B23.webp",
     "id": "B23",
     "initial": 8,
     "alias": "魔力橋"
@@ -434,7 +434,7 @@
     "price": 10,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C01.webp",
+    "image": "./C01.webp",
     "id": "C01",
     "initial": 100,
     "alias": "迷你捏捏樂掛飾"
@@ -445,7 +445,7 @@
     "price": 10,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C02.webp",
+    "image": "./C02.webp",
     "id": "C02",
     "initial": 10,
     "alias": "迷你小按键(3按鍵)"
@@ -456,7 +456,7 @@
     "price": 10,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C03.webp",
+    "image": "./C03.webp",
     "id": "C03",
     "initial": 50,
     "alias": "彩虹按按樂"
@@ -467,7 +467,7 @@
     "price": 15,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C04.webp",
+    "image": "./C04.webp",
     "id": "C04",
     "initial": 8,
     "alias": "盒裝水彩畫"
@@ -478,7 +478,7 @@
     "price": 20,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C05.webp",
+    "image": "./C05.webp",
     "id": "C05",
     "initial": 50,
     "alias": "拼豆遊戲"
@@ -489,7 +489,7 @@
     "price": 20,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C06.webp",
+    "image": "./C06.webp",
     "id": "C06",
     "initial": 50,
     "alias": "三麗鷗捏捏乐"
@@ -500,7 +500,7 @@
     "price": 20,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C07.webp",
+    "image": "./C07.webp",
     "id": "C07",
     "initial": 10,
     "alias": "小奶龙捏捏乐(8cm)"
@@ -511,7 +511,7 @@
     "price": 25,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C08.webp",
+    "image": "./C08.webp",
     "id": "C08",
     "initial": 5,
     "alias": "卡通拼圖(120片)"
@@ -522,7 +522,7 @@
     "price": 30,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C09.webp",
+    "image": "./C09.webp",
     "id": "C09",
     "initial": 10,
     "alias": "迷你小按键(4按鍵)"
@@ -533,7 +533,7 @@
     "price": 30,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C10.webp",
+    "image": "./C10.webp",
     "id": "C10",
     "initial": 10,
     "alias": "小奶龙捏捏乐(12cm)"
@@ -544,7 +544,7 @@
     "price": 40,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C11.webp",
+    "image": "./C11.webp",
     "id": "C11",
     "initial": 10,
     "alias": "迷你小按键(6按鍵)"
@@ -555,7 +555,7 @@
     "price": 60,
     "unit": "件",
     "category": "舒壓玩具類",
-    "image": "/images/C12.webp",
+    "image": "./C12.webp",
     "id": "C12",
     "initial": 10,
     "alias": "迷你小按键(9按鍵)"

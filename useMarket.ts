@@ -1,9 +1,9 @@
 "use client";
 import {useEffect, useRef, useState} from 'react';
-import {byID,installCatalogue,type Product,type MarketEvent,type Order,type Role,type Mode} from './model';
+import {byID,installCatalogue,type MarketEvent,type Order,type Role,type Mode} from './model';
 
-type Reply={error?:string;ok:boolean;events:MarketEvent[];token?:string;role?:Role;items?:Product[]};
-const key='rs-market-v1.';
+import {call} from './api';
+const key='rs-market-2627-v2.';
 export function save(k:string,value:string){
   try {localStorage.setItem(key+k,value)}catch{}
 }
@@ -12,17 +12,6 @@ export function read(k:string){
 }
 function uuid(){
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
-}
-async function call(body:object):Promise<Reply>{
-  const ctrl=new AbortController();
-  const timer=setTimeout(()=>ctrl.abort(),7200);
-  try{
-    const res=await fetch('/api/market',{method:'POST',body:JSON.stringify(body),cache:'no-store',signal:ctrl.signal,headers:{'Content-Type':'application/json'}});
-    if(res.status>=500)throw Error('server');
-    const data=await res.json() as Reply;
-    if(!data.error&&!Array.isArray(data.events))throw Error('response');
-    return data;
-  }finally{clearTimeout(timer)}
 }
 const defaultStation=()=> '收銀台 '+String(1+Math.floor(Math.random()*99)).padStart(2,'0');
 export const stationPattern=/^[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 _-]{0,17}$/;
@@ -91,7 +80,7 @@ export function useMarket(){
     try{
       const data=await call({action:'login',device:c.device,token:c.token,pin,mode:target,auto});
       if(!data.token||!data.items||!data.role){
-        if(data.error==='slow')setError('嘗試次數過多，請於 5 分鐘後再試。');
+        if(data.error==='slow')setError('嘗試次數過多，請於 1 分鐘後再試。');
         else if(data.error==='incorrect')setError('密碼不正確，請再試。');
         else if(!auto)setError('登入已逾時，請重新輸入密碼。');
         if(data.error==='login')lock(auto?'':'請重新輸入密碼。');
@@ -104,7 +93,7 @@ export function useMarket(){
       setCut(Number(read('cut.'+target))||0);
       ingest(data.events);
       if(sending.current)setUncertain(true);
-    }catch{setError('未能連接市集，請檢查網絡後再試。');setOnline(false)}
+    }catch{setError('未能連接 Google 庫存，請切換網絡後再試。');setOnline(false)}
     finally{loading.current=false;setWorking(false);setBoot(false)}
   }
   const once=useRef(false);
@@ -138,13 +127,13 @@ export function useMarket(){
       if(gen!==c.generation)return;
       if(r.error){lock('登入已逾時，請重新輸入密碼。');return}
       ingest(r.events);
-    }catch{if(c.generation===gen)setOnline(false)}
+    }catch{if(c.generation===gen && Date.now()-c.last>6000)setOnline(false)}
     finally{polling.current=false}
   }
   useEffect(()=>{
     if(!role)return;
-    const check=()=>{if(Date.now()-ctx.current.last>4800)setOnline(false);void sync()};
-    const timer=setInterval(check,750);
+    const check=()=>{if(Date.now()-ctx.current.last>12000)setOnline(false);void sync()};
+    const timer=setInterval(check,1000);
     const down=()=>setOnline(false);
     const wake=()=>{if(!document.hidden)check()};
     window.addEventListener('online',check);window.addEventListener('offline',down);
@@ -172,7 +161,7 @@ export function useMarket(){
   const lastTap=useRef({sku:'',at:0});
   function act(sku:string,ref:string|null=null){
     const c=ctx.current;
-    if(!online || !navigator.onLine || Date.now()-c.last>4800){setOnline(false);void sync();return}
+    if(!online || !navigator.onLine || Date.now()-c.last>12000){setOnline(false);void sync();return}
     if(pushed.current || sending.current || loading.current){toast('正在確認上一筆，請稍後再按。',true);return}
     if(!ref && lastTap.current.sku===sku && Date.now()-lastTap.current.at<340)return;
     lastTap.current={sku,at:Date.now()};

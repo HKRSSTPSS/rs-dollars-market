@@ -3,6 +3,8 @@ import {useState,useEffect,useRef,type ReactNode} from 'react';
 import {ChartColumn, Store,PackageOpen, LayoutGrid,PencilRuler,Dices,Gamepad2,ChevronDown, ChevronUp, SlidersHorizontal, Search, X, WifiOff, Undo2, CircleCheck, History, Tablet, LockKeyhole, KeyRound, LoaderCircle, CircleAlert, ReceiptText, ShoppingBag, FlaskConical, Package, Check, Banknote, Eye, EyeOff} from 'lucide-react';
 import {products,byID,hkClock,type MarketEvent,type Mode} from './model';
 import {useMarket} from './useMarket';
+import {health} from './api';
+import {Browse} from './Browse';
 import Reports from './Reports';
 
 type StoreState=ReturnType<typeof useMarket>;
@@ -24,27 +26,36 @@ function Modal({title,close,children}:{title:string;close:()=>void;children:Reac
 function Switcher({mode,setMode,disabled}:{mode:Mode;setMode:(m:Mode)=>void;disabled?:boolean}){
  return <div className="switcher">{(['live','practice'] as const).map(m=><button type="button" key={m} disabled={disabled} aria-pressed={m===mode} onClick={()=>setMode(m)}>{m==='live'?<Store size={18}/>:<FlaskConical size={18}/>}{m==='live'?'正式收銀':'試用模式'}</button>)}</div>
 }
-function Brand(){return <img className="brand" src="/logo.webp" alt="卍能鈔市集 RS Dollars Market"/>}
+function Brand(){return <img className="brand" src="./brand.webp" alt="卍能鈔市集 RS Dollars Market"/>}
 function Enter({s}:{s:StoreState}){
   const [pin,code]=useState(''),[show,toggle]=useState(false),[station,name]=useState(s.station),[mode,choose]=useState<Mode>(s.mode);
   const [bad,setBad]=useState(false);
+  const [browse,setBrowse]=useState(false);
+  const [probe,setProbe]=useState('正在連接庫存');
+  function check(){
+    setProbe('正在連接庫存');
+    health().then(ok=>setProbe(ok?'庫存服務已連線':'按此重試連線')).catch(e=>setProbe(e.message==='pending'?'庫存待啟用 · 重試':'按此重試連線'));
+  }
+  useEffect(()=>{check()},[]);
+  if(browse)return <Browse close={()=>{setBrowse(false);window.scrollTo(0,0);check()}}/>;
   return <main className="landing">
     <div className="loginShell">
       <div className="cover">
-       <div className="canopy" aria-hidden="true">{Array.from({length:9},(_,i)=><i key={i}/>)}</div>
-       <div className="coverTitle"><Brand/><span>2026–27 學年 · 第一次市集</span></div>
-       <div className="posters" aria-hidden="true">{[['A01','文具'],['B02','桌遊'],['C07','舒壓玩具']].map(([id,label])=><div key={id}><img alt="" src={'/images/'+id+'.webp'}/><b>{label}</b></div>)}</div>
+       <picture><source media="(max-width:780px)" srcSet="./banner.webp"/><img src="./keyvisual.webp" alt="卍能鈔市集 · Every Effort Counts."/></picture>
+       <div className="eventLabel">2026–27 學年 · 第一次市集</div>
        <div className="where">12 月 18 日（五）<i/> 雨天操場 <i/> 小息、午息</div>
+       <div className="posters" aria-hidden="true">{[['A01','文具'],['B02','桌遊'],['C07','舒壓玩具']].map(([id,label])=><div key={id}><img alt="" src={'./'+id+'.webp'}/><b>{label}</b></div>)}</div>
       </div>
       <form className="loginForm" onSubmit={e=>{e.preventDefault();if(!s.rename(station)){setBad(true);return}void s.login(pin,mode)}}>
-        <Brand/>
         <h1>收銀台登入</h1><p>輸入收銀碼或管理碼進入市集</p>
         <Switcher mode={mode} setMode={choose} disabled={!!s.pending}/>
         <label htmlFor="station">收銀台名稱</label><div className="field"><Tablet size={20}/><input id="station" autoComplete="off" value={station} onFocus={e=>e.target.select()} onChange={e=>{name(e.target.value);setBad(false)}} maxLength={18} required/></div>
         <label htmlFor="pin">登入密碼</label><div className="field"><KeyRound size={20}/><input id="pin" type={show?'text':'password'} placeholder="輸入密碼" inputMode="numeric" autoComplete="off" value={pin} onChange={e=>code(e.target.value.replace(/\D/g,'').slice(0,12))} required/><button aria-label={show?'隱藏密碼':'顯示密碼'} className="square" type="button" onClick={()=>toggle(!show)}>{show?<EyeOff size={19}/>:<Eye size={19}/>}</button></div>
         {(bad||s.error)&&<p role="alert" className="warn">{bad?'名稱請用中英文、數字、空格或連字號。':s.error}</p>}
         {mode==='practice'&&<p className="trialText">試用紀錄獨立儲存，不會扣減正式庫存。</p>}
-        <button className="primary wide" disabled={s.working}>{s.working?<LoaderCircle className="spin"/>:mode==='live'?'進入收銀台':'進入試用模式'}</button>
+        <button className="primary wide" disabled={s.working||probe.includes('待啟用')}>{s.working?<LoaderCircle className="spin"/>:mode==='live'?'進入收銀台':'進入試用模式'}</button>
+        <div className="loginFoot"><button type="button" className="openPrice" onClick={()=>{setBrowse(true);window.scrollTo(0,0)}}><ReceiptText size={17}/>查看價目表</button>
+        <button type="button" className={'probe '+(probe==='庫存服務已連線'?'ok':'')} onClick={check} disabled={probe==='正在連接庫存'}><i/>{probe}</button></div>
       </form>
     </div>
   </main>
@@ -138,6 +149,7 @@ export default function Market(){
     </div>
    </div>
    {training&&<div className="practice"><FlaskConical size={17}/> 試用模式 · 不影響正式庫存 <button onClick={()=>show('settings')}>切換模式</button></div>}
+   {s.pending&&!s.uncertain&&<div className="saving"><LoaderCircle className="spin" size={16}/>正在確認{byID[s.pending.sku]?.name}，請稍候</div>}
    {!armed&&!s.working&&<div className="lost" role="alert"><WifiOff size={18}/> 連線中斷，已暫停收銀。<button onClick={s.resync}>重新連線</button></div>}
    {s.pending&&s.uncertain&&<div role="alert" className="lost">「{byID[s.pending.sku]?.name}」等候確認，請勿重複售貨。<button disabled={!s.online} onClick={s.retry}>核對及重試</button></div>}
   </header>
