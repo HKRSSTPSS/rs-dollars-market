@@ -284,3 +284,31 @@ button:active:not(:disabled){transform:scale(.97)}
 .catalogueView main{padding:0 var(--pad) 40px}
 .browseHint{font-size:.9rem;color:var(--muted);margin:0 0 15px}
 @media(max-width:580px){.catalogueView .headInner strong{display:none}.catalogueView .brand{width:135px}.catalogueView .primary{padding:0 12px}.catalogueView .headInner{gap:8px}.openPrice,.probe{font-size:.84rem}}
+/* Immediate provisional receipt, independent of network latency */
+.titleHelp{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.titleHelp a{color:var(--purple);font-weight:650;font-size:.91rem;text-underline-offset:4px;display:flex;min-height:42px;align-items:center}
+.provisional{outline:2px solid #ef9c1d;outline-offset:-2px}
+.queueQty{position:absolute;bottom:6px;right:7px;border-radius:7px;padding:4px 8px;background:#fff1c6;box-shadow:0 1px 6px #43120025;border:1px solid #f7c458;color:#733f00;font-size:.84rem;font-weight:700;z-index:2}
+.provisional .qty,.line .amberText,.lineWait{color:#9c5000;font-weight:650}
+.lineWait{width:39px;display:grid;place-items:center}
+.line button:disabled{opacity:.4}
+.conflict span{max-height:78px;overflow:auto}
+.lost button{white-space:nowrap;min-height:34px}
+.end .primary:disabled:has(.spin){background:#fff3d3;color:#804500}
+.demoPage{height:100vh;height:100dvh;display:flex;flex-direction:column}
+.demoNav,.demoNav nav{display:flex;align-items:center;gap:16px;justify-content:space-between}
+.demoNav{background:#390e3a;color:white;padding:14px var(--pad);z-index:1;box-shadow:0 3px 19px #27082812}
+.demoNav b{font-size:1.1rem}.demoNav p{font-size:1rem;margin:3px 0 0}
+.demoNav small{margin-left:14px;color:#ffda94;white-space:nowrap}
+.demoNav nav{flex:none;gap:9px}
+.demoNav nav>*{display:flex;align-items:center;justify-content:center;border:1px solid #ffffff66;border-radius:9px;color:white;text-decoration:none;padding:0 15px;min-height:44px;font-size:.95rem;font-weight:650}
+.demoNav .demoNext{background:#ffdf9b;color:#3d183d;border-color:transparent}
+.demoNav button:disabled{opacity:.45}
+.demoStage{position:relative;isolation:isolate;overflow:hidden;flex:1;transform:translateZ(0);user-select:none}
+.demoStage .market{pointer-events:none}
+.demoShade{position:absolute;inset:0;display:grid;place-items:center;z-index:25;background:#22243b60;backdrop-filter:blur(3px)}
+.demoShade .dialog{max-height:100%;overflow:auto}
+.demoStage .station:disabled,.demoStage .lock:disabled{opacity:1}
+.demoStage .side{max-height:calc(100dvh - var(--header) - var(--header-extra,0px) - 130px)}
+@media(max-width:990px){.demoNav{flex-wrap:wrap;gap:10px;padding:12px 17px}.demoNav nav{width:100%;justify-content:start}.demoNav p{font-size:.94rem}.demoNav nav>*{padding-inline:13px;min-height:38px}.demoNav b{font-size:1rem}.demoNav small{display:block;margin-left:0}.demoStage .side{max-height:100%}}
+@media(max-width:580px){.demoNav{padding:8px 14px}.demoNav small{display:none}.demoNav b,.demoNav p{font-size:.875rem}.titleHelp a{font-size:.85rem}.loginForm p{font-size:.88rem;text-align:left}.queueQty{padding:3px 5px;right:4px;font-size:.75rem}.demoStage .diaInner{padding:16px}.demoStage .prefs p{margin:6px 0 10px}.demoStage .dialogTitle{margin:0}.demoStage .prefs label{margin:9px 0 4px}.demoStage .dialog h2{font-size:1.1rem}}

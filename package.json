@@ -1,12 +1,12 @@
 {
   "name": "rs-dollars-market",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "test": "node test-market.mjs",
+    "test": "node test-market.mjs && node test-queue.mjs",
     "db:local": "wrangler d1 execute DB --local --file schema.sql",
     "prepare:images": "node prepare-images.mjs",
     "build:pages": "npm run prepare:images && npm run build"
