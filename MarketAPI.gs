@@ -8,7 +8,47 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 function doGet() {
-  return json_({service:'rs-market-v2',stockEdit:true,ready:STAFF.length===43 && ADMIN.length===43});
+  return json_({service:'rs-market-v2',stockEdit:true,salesEdit:true,salesReset:true,ready:STAFF.length===43 && ADMIN.length===43});
+}
+// Original sale and undo rows have 7 fields. Inventory totals use 10 fields.
+// Sales corrections carry a distinct tag and remain a single atomic log append.
+function kind_(r) {
+  return r[10]==='reset'?'reset':r[10]==='sold'?'sold':r.length===10?'stock':r[5]?'undo':'sale';
+}
+// A reduction cancels the most recent active units, including any manual additions.
+// Replay only for a correction or targeted undo. A manual batch takes constant space.
+function reconciled_(rows) {
+  const stacks=new Map(),byId=new Map(),removed=new Map();
+  for(let i=0;i<rows.length;i++) {
+    const r=rows[i],kind=kind_(r),seq=i+1;
+    if(kind==='reset'){stacks.clear();byId.clear();continue;}
+    if(kind==='stock')continue;
+    if(kind==='undo'){
+      const orig=byId.get(r[5]);
+      if(orig)orig.units=0;
+      continue;
+    }
+    if(!stacks.has(r[1]))stacks.set(r[1],[]);
+    const stack=stacks.get(r[1]),delta=kind==='sold'?r[7]-r[8]:1;
+    if(delta>0){
+      const item={seq:seq,units:delta};
+      stack.push(item);
+      if(kind==='sale')byId.set(r[0],item);
+    }else{
+      let needed=-delta;
+      const changes=[];
+      while(needed>0){
+        const last=stack[stack.length-1];
+        if(!last)throw Error('Invalid ledger balance');
+        const take=Math.min(last.units,needed);
+        if(take)changes.push([last.seq,take]);
+        last.units-=take;needed-=take;
+        if(!last.units)stack.pop();
+      }
+      removed.set(seq,changes);
+    }
+  }
+  return {byId:byId,removed:removed};
 }
 function b64_(bytes) {return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/,'');}
 function sign_(s,key) {return b64_(Utilities.computeHmacSha256Signature(s,key));}
@@ -63,49 +103,71 @@ function doPost(e) {
       const props=p.getProperties();
       for(let i=0;props[prefix+i];i++)rows=rows.concat(JSON.parse(props[prefix+i]));
       if(since>rows.length)return json_({error:'login'});
+      // The last reset sequence identifies the active round. Older queued operations
+      // cannot be applied to this round, even after a reload with a fresh cursor.
+      let epoch=0;
+      for(let i=rows.length-1;i>=0;i--)if(kind_(rows[i])==='reset'){epoch=i+1;break;}
+      if(epoch && b.client!==3)return json_({error:'login'});
       if(lock) {
         const o=b.order;
+        const reset=!!o && o.kind==='reset';
         if(!o || o.device!==b.device || b.mode!==o.mode || typeof o.sku!=='string' ||
-          !Object.prototype.hasOwnProperty.call(INITIAL,o.sku) || typeof o.id!=='string' ||
+          (reset?o.sku!=='*':!Object.prototype.hasOwnProperty.call(INITIAL,o.sku)) || typeof o.id!=='string' ||
           !/^[0-9a-f]{32}$/.test(o.id) || typeof o.station!=='string' ||
           !/^[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 _-]{0,17}$/.test(o.station) ||
-          !(['sale','stock'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
+          !(['sale','stock','sold','reset'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
           return json_({error:'invalid'});
-        const edit=o.kind==='stock';
-        if(edit && a.role!=='admin')return json_({error:'forbidden'});
-        if(edit && (!Number.isSafeInteger(o.total)||o.total<0||o.total>999999||
+        const correction=o.kind==='sold',edit=o.kind==='stock'||correction;
+        const value=correction?o.sold:o.total;
+        if((edit||reset) && a.role!=='admin')return json_({error:'forbidden'});
+        if(edit && (!Number.isSafeInteger(value)||value<0||value>999999||
             !Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
+        if(reset && (!Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
         const dup=rows.find(r=>r[0]===o.id);
         if(dup) {
-          ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref && (dup.length>7)===edit &&
-             (!edit || (dup[7]===o.total && dup[9]===o.version));
+          ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref && kind_(dup)===o.kind &&
+             (!edit || (dup[7]===value && dup[9]===o.version)) && (!reset || dup[9]===o.version);
           if(!ok)reason='conflict';
-        }
-        else {
+        }else if((o.epoch===undefined?0:o.epoch)!==epoch || since<epoch){
+          ok=false;reason='round';
+        }else if(reset){
+          if(b.client!==3 || o.version!==rows.length || since!==o.version){ok=false;reason='stale';}
+          else if(!rows.slice(epoch).some(r=>kind_(r)==='sale'||kind_(r)==='sold')){ok=false;reason='empty';}
+          else {
+            const block=Math.floor(rows.length/SIZE);
+            rows.push([o.id,'*',Date.now(),o.station,b.device,null,0,null,null,o.version,'reset']);
+            p.setProperty(prefix+block,JSON.stringify(rows.slice(block*SIZE)));
+          }
+        }else {
           // Every row carries the resulting balance. Stock edits also record the new
           // total, previous total and expected last sequence for this product.
-          let total=INITIAL[o.sku],qty=total,version=0;
+          let total=INITIAL[o.sku],qty,version=epoch;
           for(let i=rows.length-1;i>=0;i--){
             const r=rows[i];
             if(r[1]!==o.sku)continue;
-            if(!version){qty=r[6];version=i+1;}
-            if(!edit&&!o.ref)break;
-            if(r.length>7){total=r[7];break;}
+            if(i>=epoch && qty===undefined){qty=r[6];version=i+1;}
+            if(!edit&&!o.ref&&qty!==undefined)break;
+            if(kind_(r)==='stock'){total=r[7];break;}
           }
+          if(qty===undefined)qty=total;
+          const sold=total-qty;
           if(edit){
             if(o.version!==version)reason='stale';
-            else if(o.total<total-qty)reason='below';
-            else if(o.total===total)reason='same';
+            else if(correction && value>total)reason='above';
+            else if(!correction && value<sold)reason='below';
+            else if(value===(correction?sold:total))reason='same';
             ok=!reason;
           }else if(o.ref) {
-            const orig=rows.find(r=>r[0]===o.ref);
+            const orig=rows.find((r,i)=>i>=epoch&&r[0]===o.ref);
             ok=!!orig && orig.length===7 && orig[1]===o.sku && orig[5]===null && (orig[4]===b.device||a.role==='admin') &&
-                !rows.some(r=>r[5]===o.ref) && qty<total;
+                qty<total && reconciled_(rows).byId.get(o.ref).units===1;
           }else ok=qty>0;
           if(ok) {
             const block=Math.floor(rows.length/SIZE);
-            const row=[o.id,o.sku,Date.now(),o.station,b.device,o.ref,edit?qty+o.total-total:qty+(o.ref?1:-1)];
-            if(edit)row.push(o.total,total,version);
+            const balance=correction?total-value:edit?value-sold:qty+(o.ref?1:-1);
+            const row=[o.id,o.sku,Date.now(),o.station,b.device,o.ref,balance];
+            if(edit)row.push(value,correction?sold:total,version);
+            if(correction)row.push('sold');
             rows.push(row);
             p.setProperty(prefix+block,JSON.stringify(rows.slice(block*SIZE)));
           }
@@ -113,10 +175,25 @@ function doPost(e) {
         c.put(prefix,String(rows.length),8);
       }
     } finally {if(lock)lock.releaseLock();}
-    const out=rows.slice(since).map((r,i)=>{
+    const updates=rows.slice(since);
+    const removals=updates.some(r=>kind_(r)==='sold' && r[7]<r[8])?reconciled_(rows).removed:null;
+    // Carry forward only changed stock totals. Never copy an old remaining balance.
+    const totals={};
+    if(updates.some(r=>kind_(r)==='reset')){
+      for(let i=0;i<since;i++)if(kind_(rows[i])==='stock')totals[rows[i][1]]=rows[i][7];
+    }
+    const out=updates.map((r,i)=>{
       const mine=r[4]===b.device,full=mine||a.role==='admin',seq=since+i+1;
-      return {seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:r.length>7?'stock':r[5]?'undo':'sale',at:full?r[2]:0,
-        station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6],total:r[7],previous:r[8]};
+      const kind=kind_(r);
+      const event={seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:kind,at:full?r[2]:0,
+        station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6]};
+      if(kind==='reset'){event.totals=Object.assign({},totals);event.at=r[2];}
+      if(kind==='stock'){totals[r[1]]=r[7];event.total=r[7];event.previous=r[8];}
+      if(kind==='sold'){
+        event.sold=r[7];event.beforeSold=r[8];
+        if(removals)event.removed=removals.get(seq);
+      }
+      return event;
     });
     return json_(Object.assign({ok:ok,events:out,reason:reason},b.action==='login'?a:{}));
   }catch(err){return json_({error:'unavailable'});}

@@ -142,3 +142,15 @@
   .rp-stock .rp-stockEdit {min-width:62px;gap:5px;padding:0 7px}
   .rp-stock th button {gap:0}
 }
+
+.reports .rp-soldEdit{color:#055c4c;background:#e5f6f0}
+.reports .rp-soldEdit:enabled:hover{color:#064d40;background:#d1ede3}
+.reports .rp-manual{color:#90590a}
+.rp-round{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rp-round>div{margin-right:auto}
+.rp-round label,.rp-round button.rp-reset{display:flex;align-items:center;gap:7px;background:white;border:1px solid var(--rp-edge);border-radius:11px;min-height:44px;padding:0 13px;font-size:.93rem}
+.rp-round label{max-width:100%;color:var(--purple)}
+.rp-round select{border:0;background:white;min-width:0;max-width:100%;height:42px;font:inherit;color:inherit;cursor:pointer}
+.rp-round button.rp-reset{color:#a63222;border-color:#edcfc9}
+.rp-round button.rp-reset:enabled:hover{background:#fff2ed;color:#8c2314}
+@media (max-width:560px){.rp-round{gap:8px}.rp-round>div{width:100%}.rp-round label{flex:1}}

@@ -339,3 +339,20 @@ button:active:not(:disabled){transform:scale(.97)}
  .isAdmin nav button {flex:1;font-size:.925rem}.isAdmin nav svg{display:block;width:17px}
  .isAdmin .rightActions {gap:6px}
 }
+
+.marketQR{margin-top:10px;border-top:1px solid var(--edge);padding-top:7px;scroll-margin:12px}
+.marketQR summary{display:flex;gap:9px;align-items:center;min-height:46px;font-weight:650;color:var(--purple);cursor:pointer;list-style:none;border-radius:8px}
+.marketQR summary::-webkit-details-marker{display:none}
+.marketQR summary svg:last-child{margin-left:auto}
+.marketQR[open] summary svg:last-child{transform:rotate(180deg)}
+.marketQR>div{text-align:center;padding:2px 0 8px}
+.marketQR img{display:block;margin:auto;width:min(246px,100%);height:auto;image-rendering:pixelated}
+.marketQR p{font-size:.89rem;margin:5px auto}
+.marketQR a{font-size:.85rem;color:var(--purple);overflow-wrap:anywhere}
+.salesPreview{display:grid;gap:5px;margin-top:12px;padding:12px 14px;background:#eef8f4;border-radius:12px;font-size:.92rem}
+.salesPreview div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.salesPreview strong{color:#056244;font-size:1rem;font-variant-numeric:tabular-nums}
+.editSales #afterSales p{font-size:.89rem;line-height:1.55;margin-bottom:10px}
+.editSales .confirm{margin-top:16px}
+.dialog p.resetNote{margin-top:15px}
+.dialog .resetConfirm,.dialog .resetConfirm:enabled:hover{background:#ab3223;font-size:.94rem;padding:0 10px}
