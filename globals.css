@@ -312,3 +312,30 @@ button:active:not(:disabled){transform:scale(.97)}
 .demoStage .side{max-height:calc(100dvh - var(--header) - var(--header-extra,0px) - 130px)}
 @media(max-width:990px){.demoNav{flex-wrap:wrap;gap:10px;padding:12px 17px}.demoNav nav{width:100%;justify-content:start}.demoNav p{font-size:.94rem}.demoNav nav>*{padding-inline:13px;min-height:38px}.demoNav b{font-size:1rem}.demoNav small{display:block;margin-left:0}.demoStage .side{max-height:100%}}
 @media(max-width:580px){.demoNav{padding:8px 14px}.demoNav small{display:none}.demoNav b,.demoNav p{font-size:.875rem}.titleHelp a{font-size:.85rem}.loginForm p{font-size:.88rem;text-align:left}.queueQty{padding:3px 5px;right:4px;font-size:.75rem}.demoStage .diaInner{padding:16px}.demoStage .prefs p{margin:6px 0 10px}.demoStage .dialogTitle{margin:0}.demoStage .prefs label{margin:9px 0 4px}.demoStage .dialog h2{font-size:1.1rem}}
+
+.stockNow {display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:.875rem;color:var(--muted)}
+.stockNow div+div {border-left:1px solid var(--edge)}
+.stockNow b {display:block;font-size:1.3rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.editStock .undoReview p {margin:4px 0 0}
+.editStock .field input {font-size:1.25rem;font-weight:650}
+.editStock #afterStock strong {color:var(--green);font-size:1.125rem}
+.savingStock {display:flex;justify-content:center;align-items:center;gap:8px;background:var(--pale);color:var(--purple);padding:8px}
+@media(max-width:1100px) {
+ .isAdmin .headInner {gap:16px}.isAdmin nav {gap:12px}
+ .isAdmin .station span {max-width:6em}
+}
+@media(max-width:940px) {.isAdmin .brandBtn {display:none}}
+@media(max-width:680px) {
+ .isAdmin .headInner {gap:6px}.isAdmin nav {gap:6px}
+ .isAdmin .station span,.isAdmin .station svg:last-child{display:none}
+ .isAdmin .station svg:first-child{display:block}
+ .isAdmin .station{padding:8px}
+}
+@media(max-width:450px) {
+ .adminMarket{--header:87px}
+ .isAdmin .headInner{height:var(--header);flex-wrap:wrap;gap:0;padding:4px var(--pad) 0}
+ .isAdmin .brandBtn{display:block}.isAdmin .brand{width:94px}
+ .isAdmin nav {order:3;width:100%;height:44px;justify-content:space-between}
+ .isAdmin nav button {flex:1;font-size:.925rem}.isAdmin nav svg{display:block;width:17px}
+ .isAdmin .rightActions {gap:6px}
+}

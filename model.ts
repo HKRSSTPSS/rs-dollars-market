@@ -7,10 +7,11 @@ export function installCatalogue(items:Product[]) {
   for(const p of items) byID[p.id]=p;
 }
 export type MarketEvent = {
-  seq:number; id:string; sku:string; kind:"sale"|"undo"; at:number;
+  seq:number; id:string; sku:string; kind:"sale"|"undo"|"stock"; at:number;
+  total?:number; previous?:number;
   station:string; ref:string|null; remaining:number; mine?:boolean;
 };
-export type Order = {id:string;kind:"sale"|"undo";sku:string;station:string;ref:string|null;mode:Mode;device:string};
+export type Order = {id:string;kind:"sale"|"undo"|"stock";sku:string;station:string;ref:string|null;mode:Mode;device:string;total?:number;version?:number};
 export type Mode = "live" | "practice";
 export type Role = "staff" | "admin";
 export const hkClock=(time:number)=>new Date(time+28800000).toISOString().slice(11,19);

@@ -51,7 +51,7 @@ export function useMarket(){
   // Persist the whole outstanding receipt. A sale always keeps the same ID on replay.
   function replace(list:Order[],newTap=false){
     const stored=save('pending',list.length?JSON.stringify(list):'');
-    if(newTap&&!stored){setIssue('未能在此裝置暫存，今次沒有扣貨。請檢查 Safari 儲存空間。');return false}
+    if(newTap&&!stored){setIssue('未能在此裝置暫存，今次操作未有送出。請檢查 Safari 儲存空間。');return false}
     queue.current=list;setOrders(list);
     if(!list.length)hold(false);
     return true;
@@ -83,6 +83,7 @@ export function useMarket(){
         replace(remaining);
         if(!remaining.length){
           if(match.kind==='sale')toast('已確認售出 · 請核對小計');
+          else if(match.kind==='stock')toast(match.sku+' 總庫存已更新至 '+match.total+' 件');
           else toast('已撤銷 '+byID[match.sku].name+' · 已補回 1 件');
         }
       }
@@ -188,8 +189,13 @@ export function useMarket(){
       const p=byID[order.sku];
       replace(queue.current.filter(o=>o.id!==order.id));
       notify(null);
-      const msg=r.error?'未能處理，請核對紀錄':order.kind==='sale'?'已售罄，未有扣貨，請勿交貨':'未能撤銷，請核對紀錄';
-      setIssue(prev=>(prev?prev+' ／ ':'')+p.code+' '+p.name+' · '+msg);
+      const msg=order.kind==='stock'?
+        r.reason==='stale'?'庫存有變，未有儲存。請核對最新數量後再修改。':
+        r.reason==='below'?'總庫存不能少於已售件數，未有儲存。':
+        r.reason==='same'?'總庫存相同，無須修改。':
+        r.error==='forbidden'?'只有管理員可以修改庫存。':'未能修改總庫存，請核對紀錄。':
+        r.error||r.reason==='conflict'?'未能處理，請核對紀錄':order.kind==='sale'?'已售罄，未有扣貨，請勿交貨':'未能撤銷，請核對紀錄';
+      setIssue(prev=>(prev?prev+' ／ ':'')+p.id+' '+p.name+' · '+msg);
     }catch{
       if(pending()&&c.generation===gen){hold(true);setOnline(false);void sync()}
     }finally{
@@ -201,7 +207,7 @@ export function useMarket(){
     const c=ctx.current;
     if(!online||!navigator.onLine||Date.now()-c.last>12000){setOnline(false);void sync();return}
     if(loading.current||stalled.current||!c.token||issue||!byID[sku])return;
-    if(ref&&queue.current.length||queue.current.some(o=>o.kind==='undo'))return;
+    if(ref&&queue.current.length||queue.current.some(o=>o.kind!=='sale'))return;
     if(!ref){
       const now=Date.now();
       if(lastTap.current.sku===sku&&now-lastTap.current.at<115)return;
@@ -214,11 +220,20 @@ export function useMarket(){
     if(!replace([...queue.current,order],true))return;
     notify(null);pump();
   }
+  function adjust(sku:string,total:number,version:number){
+    const c=ctx.current;
+    if(role!=='admin'||!online||!navigator.onLine||Date.now()-c.last>12000||!c.token||
+       loading.current||stalled.current||queue.current.length||issue||!byID[sku]||
+       !Number.isSafeInteger(total)||total<0||total>999999)return false;
+    const order:Order={id:uuid(),sku,kind:'stock',total,version,ref:null,device:c.device,mode:c.mode,station};
+    if(!replace([order],true))return false;
+    notify(null);pump();return true;
+  }
   function next(){
     if(queue.current.length||issue||!online)return;
     setCut(ctx.current.cursor);save('cut.'+mode,String(ctx.current.cursor));toast('已清空本次小計，銷售紀錄已保留。');
   }
-  return {station,rename,role,mode,events,boot,working,error,online,note,login,lock,act,next,cut,toast,
+  return {station,rename,role,mode,events,boot,working,error,online,note,login,lock,act,adjust,next,cut,toast,
     orders,pending:orders[0]||null,uncertain,issue,dismiss:()=>setIssue(''),
     retry:()=>{if(queue.current.length&&navigator.onLine&&Date.now()-ctx.current.last<=12000){hold(false);pump()}else void sync()},
     resync:sync};

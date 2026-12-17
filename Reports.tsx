@@ -3,13 +3,16 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Banknote, ChartNoAxesColumn,
-  CircleCheck, Download, Package, ReceiptText, Search, ShoppingBag,
-  Timer, Undo2, X,
+  CircleCheck, Download, Package, Pencil, ReceiptText, Search, ShoppingBag,
+  Store as StoreIcon, Timer, Undo2, X,
 } from "lucide-react";
 import { products, type MarketEvent } from './model';
 import "./reports.css";
 
+export type StockSnapshot = {id:string;total:number;sold:number;version:number};
 type Props = {
+  onEdit: (item: StockSnapshot) => void;
+  stockOnly: boolean;
   events: MarketEvent[];
   onUndo: (event: MarketEvent) => void;
   busy: boolean;
@@ -30,9 +33,10 @@ const duration = (ms: number) => {
     (s >= 60 ? Math.floor((s % 3600) / 60) + " 分 " : "") + s % 60 + " 秒";
 };
 
-function summarize(events: MarketEvent[]) {
+export function summarize(events: MarketEvent[]) {
   const catalog = new Map(products.map(p => [p.id, p]));
-  const inventory = products.reduce((sum, p) => sum + p.initial, 0);
+  const latest = new Map(events.map(e => [e.sku,e]));
+  const totals = new Map(events.filter(e => e.kind === "stock").map(e => [e.sku,e.total]));
   const undone = new Map(events.filter(e => e.kind === "undo").map(e => [e.ref,e.seq]));
   const byId = new Map(events.map(e => [e.id, e.seq]));
   const sales = events.filter(e => e.kind === "sale" && !undone.has(e.id));
@@ -52,17 +56,20 @@ function summarize(events: MarketEvent[]) {
   const rows = products.map(p => {
     const list = byItem.get(p.id) ?? [];
     const sold = list.length;
-    const remaining = p.initial - sold;
-    const end = remaining === 0 ? list[sold - 1] : undefined;
-    return { p, id: p.id, sold, remaining, rate: p.initial ? sold / p.initial : 0,
-      initial: p.initial, price: p.price, amount: p.price * sold,
+    const total = totals.get(p.id) ?? p.initial;
+    const remaining = total - sold;
+    const last = latest.get(p.id);
+    const end = remaining === 0 && last?.kind === "sale" ? last : undefined;
+    return { p, id: p.id, sold, remaining, rate: total ? sold / total : 0,
+      total, version: last?.seq ?? 0, price: p.price, amount: p.price * sold,
       first: list[0]?.at, end, elapsed: end ? Math.max(0, end.at - start) : undefined };
   });
+  const inventory = rows.reduce((sum, r) => sum + r.total, 0);
   const depleted = rows.filter(r => r.end).sort((a,b) => a.end!.seq - b.end!.seq);
   const buckets = [...periods.values()].sort((a,b) => a.at - b.at);
   const peak = buckets.reduce((max, p) => p.count > max.count ? p : max, { at: 0, count: 0, amount: 0 });
   const amount = rows.reduce((sum, r) => sum + r.amount, 0);
-  const status = (e: MarketEvent) => e.kind === "undo" ? "撤銷" : undone.has(e.id) ? "已撤銷" : "售出";
+  const status = (e: MarketEvent) => e.kind === "stock" ? "調整庫存" : e.kind === "undo" ? "撤銷" : undone.has(e.id) ? "已撤銷" : "售出";
   const ledger = [...events].reverse().map(e => ({ e, p: catalog.get(e.sku)!, status: status(e),
     linked: e.ref ? byId.get(e.ref) : undone.get(e.id) }));
   return { inventory, start, count: sales.length, amount, rows, depleted, buckets, peak, ledger };
@@ -86,23 +93,25 @@ function exportRows(name: string, rows: (number | string)[][]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-type Sort = "id" | "price" | "initial" | "sold" | "remaining" | "rate" | "amount" | "end";
+type Sort = "id" | "price" | "total" | "sold" | "remaining" | "rate" | "amount" | "end";
 const headers: [Sort, string][] = [
-  ["id", "商品"], ["price", "單價"], ["initial", "開市庫存"], ["sold", "售出"],
+  ["id", "商品"], ["price", "單價"], ["total", "總庫存"], ["sold", "售出"],
   ["remaining", "餘量"], ["rate", "售出率"], ["amount", "回收卍能鈔"], ["end", "售罄時間"]
 ];
+
+const stockHeaders = headers.filter(([key]) => ["id","total","sold","remaining"].includes(key));
 
 function Item({ p }: { p: Product }) {
   return <div className="rp-item"><img src={p.image} width={40} height={40} alt="" loading="lazy" />
     <div><small>{p.id}</small>{p.name}</div></div>;
 }
 
-export default function Reports({ events, onUndo, busy, offline, training = false }: Props) {
+export default function Reports({ events, onEdit, stockOnly, onUndo, busy, offline, training = false }: Props) {
   const [log, setLog] = useState(false);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(80);
-  const [sort, setSort] = useState<Sort>("sold");
-  const [asc, setAsc] = useState(false);
+  const [sort, setSort] = useState<Sort>(stockOnly ? "id" : "sold");
+  const [asc, setAsc] = useState(stockOnly);
   const size = products.length;
   const { inventory, start, count, amount, rows, depleted, buckets, peak, ledger } = useMemo(() => summarize(events), [events, size]);
   const query = search.trim().toLowerCase();
@@ -117,7 +126,12 @@ export default function Reports({ events, onUndo, busy, offline, training = fals
   const multiDay = count > 0 && day(buckets[0].at) !== day(buckets[buckets.length - 1].at);
   const stamp = (at: number) => multiDay ? local(at).slice(5) : clock(at);
   const tick = (at: number) => clock(at).slice(0,5);
-  const metrics = [
+  const metrics = stockOnly ? [
+    { title: "總庫存", value: inventory, unit: "件", icon: Package },
+    { title: "已售商品", value: count, unit: "件", icon: ShoppingBag },
+    { title: "可售餘量", value: inventory - count, unit: "件", icon: StoreIcon },
+    { title: "暫無存貨", value: rows.filter(r => !r.remaining).length, unit: "款", icon: CircleCheck },
+  ] : [
     { title: "已售商品", value: count, unit: "件", icon: ShoppingBag },
     { title: "回收卍能鈔", value: amount, unit: "卍", icon: Banknote },
     { title: "剩餘庫存", value: inventory - count, unit: "件", icon: Package },
@@ -129,27 +143,29 @@ export default function Reports({ events, onUndo, busy, offline, training = fals
     const ranking = new Map(depleted.map((r,i) => [r.id,i+1]));
     if (log) {
       exportRows(name, [
-        ["序號","交易時間（香港）","收銀台","編號","款式編號","商品","類別","交易類型","狀態","售出變動","單價（卍）","回收變動（卍）","交易後餘量","關聯序號","紀錄 ID","原交易 ID","匯出時間（香港）"],
+        ["序號","交易時間（香港）","收銀台","編號","款式編號","商品","類別","交易類型","狀態","售出變動","單價（卍）","回收變動（卍）","交易後餘量","關聯序號","紀錄 ID","原交易 ID","調整前總庫存","調整後總庫存","匯出時間（香港）"],
         ...ledger.map(({e,p,status,linked}) => [e.seq, local(e.at), e.station, p.code, p.id, p.name, p.category,
-          e.kind === "undo" ? "撤銷" : "售出", status, e.kind === "undo" ? -1 : 1, p.price,
-          e.kind === "undo" ? -p.price : p.price, e.remaining, linked ?? "", e.id, e.ref ?? "", now])
+          e.kind === "stock" ? "調整庫存" : e.kind === "undo" ? "撤銷" : "售出", status,
+          e.kind === "stock" ? 0 : e.kind === "undo" ? -1 : 1, p.price,
+          e.kind === "stock" ? 0 : e.kind === "undo" ? -p.price : p.price, e.remaining,
+          linked ?? "", e.id, e.ref ?? "", e.previous ?? "", e.total ?? "", now])
       ]);
     } else {
       exportRows(name, [
-        ["編號","款式編號","商品","類別","單位","單價（卍）","開市庫存","售出","餘量","售出率","回收卍能鈔","全場首宗有效交易（香港）","商品首宗有效交易（香港）","售罄次序","售罄時間（香港）","距全場首宗交易（秒）","匯出時間（香港）"],
-        ...rows.map(r => [r.p.code,r.id,r.p.name,r.p.category,r.p.unit,r.price,r.initial,r.sold,r.remaining,
+        ["編號","款式編號","商品","類別","單位","單價（卍）","開市庫存","總庫存","售出","餘量","售出率","回收卍能鈔","全場首宗有效交易（香港）","商品首宗有效交易（香港）","售罄次序","售罄時間（香港）","距全場首宗交易（秒）","匯出時間（香港）"],
+        ...rows.map(r => [r.p.code,r.id,r.p.name,r.p.category,r.p.unit,r.price,r.p.initial,r.total,r.sold,r.remaining,
           (r.rate * 100).toFixed(2) + "%", r.amount, count ? local(start) : "",
           r.first != null ? local(r.first) : "", ranking.get(r.id) ?? "",
           r.end ? local(r.end.at) : "", r.elapsed != null ? Math.floor(r.elapsed / 1000) : "", now])
       ]);
     }
   }
-  return <div className="reports">
-    <section className="rp-box rp-metrics" aria-label="全場銷售概況">
+  return <div className={stockOnly ? "reports rp-stock" : "reports"}>
+    <section className="rp-box rp-metrics" aria-label={stockOnly ? "全場庫存概況" : "全場銷售概況"}>
       {metrics.map(({ title, value, unit, icon: Icon }) =>
         <div key={title}><span><Icon size={18} />{title}</span><strong>{qty(value)}</strong><span>{unit}</span></div>)}
     </section>
-    <div className="rp-insights">
+    {!stockOnly && <div className="rp-insights">
       <section className="rp-box">
         <h2><ChartNoAxesColumn size={20} />分時銷量</h2>
         <p>每 15 分鐘統計售出件數，只列有銷售的時段。</p>
@@ -173,20 +189,21 @@ export default function Reports({ events, onUndo, busy, offline, training = fals
           </li>)}
         </ol> : <div className="rp-empty"><Timer size={32} />尚未有商品售罄</div>}
       </section>
-    </div>
+    </div>}
     <section className="rp-box rp-table">
       <div className="rp-controls">
-        <div className="rp-tabs" role="group" aria-label="報表種類">
+        {stockOnly ? <h2><Package size={21}/>庫存管理</h2> : <div className="rp-tabs" role="group" aria-label="報表種類">
           {["商品分析", "交易紀錄"].map((label, i) => <button key={label} aria-pressed={log === !!i}
             onClick={() => {setLog(!!i); setSearch(""); setLimit(80);}}>{i ? <ReceiptText size={17} /> : <Package size={17} />}{label}</button>)}
-        </div>
+        </div>}
         <label className="rp-search"><Search size={18}/><input value={search} onChange={e => {setSearch(e.target.value);setLimit(80);}}
           placeholder={log ? "搜尋商品、收銀台或時間" : "搜尋編號、商品或類別"} aria-label={log ? "搜尋交易" : "搜尋商品"} />
           {search && <button onClick={() => setSearch("")} aria-label="清除搜尋"><X size={18} /></button>}</label>
         <button className="rp-export" onClick={download} disabled={offline || (log && !ledger.length)}><Download size={17}/>匯出全部 CSV</button>
       </div>
       <div className="rp-caption">
-        {log ? qty(matches.length) + " 筆紀錄，包含撤銷紀錄" : qty(listed.length) + " 款商品，銷量已扣除撤銷交易"} · 香港時間
+        {stockOnly ? qty(listed.length) + " 款商品 · 按總庫存數字修改。總庫存包括已售件數，餘量會自動更新。" :
+          log ? qty(matches.length) + " 筆紀錄，包含撤銷及庫存調整 · 香港時間" : qty(listed.length) + " 款商品，銷量已扣除撤銷交易 · 香港時間"}
       </div>
       <div className="rp-scroll">
         {log ? <table aria-label="交易紀錄">
@@ -195,23 +212,26 @@ export default function Reports({ events, onUndo, busy, offline, training = fals
           <tbody>{matches.slice(0,limit).map(({e,p,status,linked}) =>
             <tr key={e.id}><td className="rp-left">{clock(e.at)}<small>{day(e.at)} · #{e.seq}</small></td>
               <td className="rp-left"><Item p={p} /></td><td className="rp-left">{e.station}</td>
-              <td className={status === "售出" ? "rp-left rp-green" : "rp-left rp-muted"}>{status}{linked != null && <small>{e.ref ? "原交易" : "撤銷紀錄"} #{linked}</small>}</td>
-              <td>{e.kind === "undo" ? "−" : "+"}{p.price} 卍</td><td>{e.remaining}</td>
+              <td className={status === "售出" ? "rp-left rp-green" : "rp-left rp-muted"}>{status}{e.kind === "stock" && <small>總庫存 {e.previous} → {e.total}</small>}{linked != null && <small>{e.ref ? "原交易" : "撤銷紀錄"} #{linked}</small>}</td>
+              <td>{e.kind === "stock" ? "0" : (e.kind === "undo" ? "−" : "+") + p.price} 卍</td><td>{e.remaining}</td>
               <td>{status === "售出" && <button className="rp-undo" disabled={busy || offline}
                 aria-label={"撤銷 " + p.id + " 第 " + e.seq + " 筆交易"} onClick={() => onUndo(e)}><Undo2 size={15}/>撤銷</button>}</td>
             </tr>)}</tbody>
-        </table> : <table aria-label="商品分析">
-          <thead><tr>{headers.map(([key, label]) => {
+        </table> : <table aria-label={stockOnly ? "庫存管理" : "商品分析"}>
+          <thead><tr>{(stockOnly ? stockHeaders : headers).map(([key, label]) => {
             const Icon = sort !== key ? ArrowUpDown : asc ? ArrowUp : ArrowDown;
             return <th key={key} className={key === "id" ? "rp-left" : ""} aria-sort={sort === key ? (asc ? "ascending" : "descending") : "none"}>
               <button onClick={() => {setAsc(sort === key ? !asc : key === "id" || key === "end" || key === "remaining"); setSort(key);}}>{label}<Icon size={14} /></button>
             </th>;
           })}</tr></thead>
           <tbody>{listed.map(r =>
-            <tr key={r.id}><td className="rp-left"><Item p={r.p} /></td><td>{r.price} 卍</td><td>{r.initial}</td>
+            <tr key={r.id}><td className="rp-left"><Item p={r.p} /></td>{!stockOnly && <td>{r.price} 卍</td>}
+              <td><button className="rp-stockEdit" aria-label={r.id + " 修改總庫存，現有 " + r.total + " 件"}
+                disabled={busy || offline} onClick={() => onEdit({id:r.id,total:r.total,sold:r.sold,version:r.version})}>
+                {qty(r.total)} <Pencil size={15}/></button></td>
               <td><strong>{r.sold}</strong></td><td>{r.remaining}</td>
-              <td><div className="rp-rate"><span><i style={{width:r.rate * 100 + "%"}} /></span>{Number((r.rate * 100).toFixed(1))}%</div></td>
-              <td>{qty(r.amount)} 卍</td><td className={r.end ? "rp-green" : "rp-muted"}>{r.end ? stamp(r.end.at) : "—"}</td></tr>)}</tbody>
+              {!stockOnly && <><td><div className="rp-rate"><span><i style={{width:r.rate * 100 + "%"}} /></span>{Number((r.rate * 100).toFixed(1))}%</div></td>
+              <td>{qty(r.amount)} 卍</td><td className={r.end ? "rp-green" : "rp-muted"}>{r.end ? stamp(r.end.at) : "—"}</td></>}</tr>)}</tbody>
         </table>}
       </div>
       {!(log ? matches : listed).length && <div className="rp-empty">{query ? "找不到符合的紀錄" : "尚未有交易紀錄"}</div>}

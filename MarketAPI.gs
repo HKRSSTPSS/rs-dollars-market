@@ -8,7 +8,7 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 function doGet() {
-  return json_({service:'rs-market-v2',ready:STAFF.length===43 && ADMIN.length===43});
+  return json_({service:'rs-market-v2',stockEdit:true,ready:STAFF.length===43 && ADMIN.length===43});
 }
 function b64_(bytes) {return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/,'');}
 function sign_(s,key) {return b64_(Utilities.computeHmacSha256Signature(s,key));}
@@ -58,7 +58,7 @@ function doPost(e) {
     if(b.action==='sync'&&c.get(prefix)===String(since))return json_({ok:true,events:[]});
     const lock=b.action==='send'?LockService.getScriptLock():null;
     if(lock&&!lock.tryLock(10000))return json_({error:'busy'});
-    let rows=[],ok=true;
+    let rows=[],ok=true,reason;
     try {
       const props=p.getProperties();
       for(let i=0;props[prefix+i];i++)rows=rows.concat(JSON.parse(props[prefix+i]));
@@ -69,21 +69,44 @@ function doPost(e) {
           !Object.prototype.hasOwnProperty.call(INITIAL,o.sku) || typeof o.id!=='string' ||
           !/^[0-9a-f]{32}$/.test(o.id) || typeof o.station!=='string' ||
           !/^[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 _-]{0,17}$/.test(o.station) ||
-          !(o.kind==='sale'?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
+          !(['sale','stock'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
           return json_({error:'invalid'});
+        const edit=o.kind==='stock';
+        if(edit && a.role!=='admin')return json_({error:'forbidden'});
+        if(edit && (!Number.isSafeInteger(o.total)||o.total<0||o.total>999999||
+            !Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
         const dup=rows.find(r=>r[0]===o.id);
-        if(dup) {ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref;}
+        if(dup) {
+          ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref && (dup.length>7)===edit &&
+             (!edit || (dup[7]===o.total && dup[9]===o.version));
+          if(!ok)reason='conflict';
+        }
         else {
-          let qty=INITIAL[o.sku];
-          for(let i=rows.length-1;i>=0;i--)if(rows[i][1]===o.sku){qty=rows[i][6];break;}
-          if(o.ref) {
+          // Every row carries the resulting balance. Stock edits also record the new
+          // total, previous total and expected last sequence for this product.
+          let total=INITIAL[o.sku],qty=total,version=0;
+          for(let i=rows.length-1;i>=0;i--){
+            const r=rows[i];
+            if(r[1]!==o.sku)continue;
+            if(!version){qty=r[6];version=i+1;}
+            if(!edit&&!o.ref)break;
+            if(r.length>7){total=r[7];break;}
+          }
+          if(edit){
+            if(o.version!==version)reason='stale';
+            else if(o.total<total-qty)reason='below';
+            else if(o.total===total)reason='same';
+            ok=!reason;
+          }else if(o.ref) {
             const orig=rows.find(r=>r[0]===o.ref);
-            ok=!!orig && orig[1]===o.sku && orig[5]===null && (orig[4]===b.device||a.role==='admin') &&
-                !rows.some(r=>r[5]===o.ref) && qty<INITIAL[o.sku];
+            ok=!!orig && orig.length===7 && orig[1]===o.sku && orig[5]===null && (orig[4]===b.device||a.role==='admin') &&
+                !rows.some(r=>r[5]===o.ref) && qty<total;
           }else ok=qty>0;
           if(ok) {
             const block=Math.floor(rows.length/SIZE);
-            rows.push([o.id,o.sku,Date.now(),o.station,b.device,o.ref,qty+(o.ref?1:-1)]);
+            const row=[o.id,o.sku,Date.now(),o.station,b.device,o.ref,edit?qty+o.total-total:qty+(o.ref?1:-1)];
+            if(edit)row.push(o.total,total,version);
+            rows.push(row);
             p.setProperty(prefix+block,JSON.stringify(rows.slice(block*SIZE)));
           }
         }
@@ -92,9 +115,9 @@ function doPost(e) {
     } finally {if(lock)lock.releaseLock();}
     const out=rows.slice(since).map((r,i)=>{
       const mine=r[4]===b.device,full=mine||a.role==='admin',seq=since+i+1;
-      return {seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:r[5]?'undo':'sale',at:full?r[2]:0,
-        station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6]};
+      return {seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:r.length>7?'stock':r[5]?'undo':'sale',at:full?r[2]:0,
+        station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6],total:r[7],previous:r[8]};
     });
-    return json_(Object.assign({ok:ok,events:out},b.action==='login'?a:{}));
+    return json_(Object.assign({ok:ok,events:out,reason:reason},b.action==='login'?a:{}));
   }catch(err){return json_({error:'unavailable'});}
 }

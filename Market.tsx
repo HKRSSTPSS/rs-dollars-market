@@ -6,7 +6,7 @@ import {useMarket} from './useMarket';
 import {health} from './api';
 import {Browse} from './Browse';
 import catalog from './products.json';
-import Reports from './Reports';
+import Reports, {type StockSnapshot} from './Reports';
 
 type StoreState=ReturnType<typeof useMarket>;
 const cats=[{id:'',title:'全部',icon:LayoutGrid},{id:'A',title:'文具',icon:PencilRuler},{id:'B',title:'桌遊',icon:Dices},{id:'C',title:'舒壓玩具',icon:Gamepad2}];
@@ -52,7 +52,7 @@ function Enter({s}:{s:StoreState}){
        <div className="posters" aria-hidden="true">{[['A01','文具'],['B02','桌遊'],['C07','舒壓玩具']].map(([id,label])=><div key={id}><img alt="" src={'./'+id+'.webp'}/><b>{label}</b></div>)}</div>
       </div>
       <form className="loginForm" onSubmit={e=>{e.preventDefault();if(!s.rename(station)){setBad(true);return}void s.login(pin,mode)}}>
-        <div className="titleHelp"><h1>收銀台登入</h1><a href="?guide=1">操作示範</a></div><p>當值老師請輸入 8 位收銀碼，毋須登入 Google。</p>
+        <div className="titleHelp"><h1>收銀台登入</h1><a href="?guide=1">操作示範</a></div><p>當值老師請輸入 8 位收銀碼。管理員請輸入管理碼，可修改庫存及查看銷售分析。</p>
         <Switcher mode={mode} setMode={choose} disabled={!!s.pending}/>
         <label htmlFor="station">收銀台名稱</label><div className="field"><Tablet size={20}/><input id="station" autoComplete="off" value={station} onFocus={e=>e.target.select()} onChange={e=>{name(e.target.value);setBad(false)}} maxLength={18} required/></div>
         <label htmlFor="pin">登入密碼</label><div className="field"><KeyRound size={20}/><input id="pin" type={show?'text':'password'} placeholder="輸入收銀碼或管理碼" inputMode="numeric" autoComplete="off" value={pin} onChange={e=>code(e.target.value.replace(/\D/g,'').slice(0,12))} required/><button aria-label={show?'隱藏密碼':'顯示密碼'} className="square" type="button" onClick={()=>toggle(!show)}>{show?<EyeOff size={19}/>:<Eye size={19}/>}</button></div>
@@ -96,7 +96,7 @@ function Receipt({s,mine,undoed,undo,close,openHistory}:{s:StoreState;mine:Marke
    <div className="bill">
     {current.length===0?<div className="noItems"><div className="emptyBag"><ShoppingBag size={36} strokeWidth={1.55}/><i>✦</i></div><strong>暫未有商品</strong><span>輕觸商品圖，即售出一件</span></div>:
     <div className="billList">{current.map(e=><Line e={e} key={e.id} undo={undo} disabled={!s.online||!!s.pending||!!s.issue}/>)}</div>}
-    <div className="end"><button className="primary wide" disabled={!current.length||!!s.pending||!!s.issue||!s.online||s.working} onClick={()=>{s.next();close()}}>{s.pending?<><LoaderCircle size={18} className="spin"/>{s.uncertain?'待核對':s.pending.kind==='undo'?'撤銷中':'等待確認 '+s.orders.length+' 件'}</>:<><CircleCheck size={20}/>下一位</>}</button><small>{s.pending?'確認後才收款及交貨':'只清空小計，已售商品不會回庫'}</small></div>
+    <div className="end"><button className="primary wide" disabled={!current.length||!!s.pending||!!s.issue||!s.online||s.working} onClick={()=>{s.next();close()}}>{s.pending?<><LoaderCircle size={18} className="spin"/>{s.uncertain?'待核對':s.pending.kind==='stock'?'儲存庫存中':s.pending.kind==='undo'?'撤銷中':'等待確認 '+s.orders.length+' 件'}</>:<><CircleCheck size={20}/>下一位</>}</button><small>{s.pending?'確認後才收款及交貨':'只清空小計，已售商品不會回庫'}</small></div>
    </div>
    <button className="historyBtn" onClick={openHistory}><span><History size={19}/>本機銷售紀錄</span><b>{today.length} 件</b></button>
  </>
@@ -108,12 +108,41 @@ function Line({e,revoked,undo,disabled}:{e:MarketEvent;revoked?:boolean;undo:(e:
   {revoked?<small>已撤銷</small>:<><strong>{p.price} 卍</strong>{e.seq<0?<span className="lineWait"><LoaderCircle className="spin" size={18}/></span>:<button title="撤銷" aria-label={'撤銷 '+p.name} disabled={disabled} onClick={()=>undo(e)}><Undo2 size={19}/></button>}</>}
  </div>
 }
+export function StockEditor({s,item,close}:{s:StoreState;item:StockSnapshot;close:()=>void}){
+ const {id,total,sold,version}=item;
+ const p=byID[id];
+ const demo=useContext(GuideMode);
+ const [draft,setDraft]=useState(demo?'30':String(total));
+ const [failed,setFailed]=useState(false);
+ const changed=s.events.some(e=>e.seq>version&&e.sku===id);
+ const value=Number(draft);
+ const invalid=!/^\d{1,6}$/.test(draft)||value<sold;
+ const problem=changed?'此商品的庫存有變。請關閉視窗，核對最新數量後再修改。':
+   !s.online?'暫時離線，請重新連線後再試。':
+   failed?'未能送出修改。請關閉視窗，核對連線及庫存。':
+   invalid?'請輸入 '+sold+' 至 999,999 之間的整數。':'';
+ return <Modal title="修改總庫存" close={close}>
+   <form className="prefs editStock" onSubmit={e=>{
+      e.preventDefault();
+      if(problem||value===total||s.working||s.pending||s.issue)return;
+      if(s.adjust(id,value,version))close();else setFailed(true);
+   }}>
+    <div className="undoReview"><img src={p.image} alt=""/><div><b>{p.id}　{p.name}</b><p>{s.mode==='practice'?'試用模式 · 不影響正式庫存':'正式收銀 · 同步至所有收銀台'}</p></div></div>
+    <div className="stockNow"><div>現時總庫存<b>{total}</b></div><div>已售<b>{sold}</b></div><div>現時餘量<b>{total-sold}</b></div></div>
+    <label htmlFor="totalStock">新總庫存（包括已售件數）</label>
+    <div className="field"><Package size={20}/><input id="totalStock" type="text" inputMode="numeric" autoComplete="off" aria-describedby="afterStock" aria-invalid={invalid} value={draft} onFocus={e=>e.target.select()} onChange={e=>setDraft(e.target.value.trim())}/>件</div>
+    <div id="afterStock" aria-live="polite">{problem?<p className="warn">{problem}</p>:<p>儲存後餘量 <strong>{value-sold} 件</strong>{value===sold?'，將暫停此商品銷售。':'，已售件數不變。'}</p>}</div>
+    <div className="confirm"><button type="button" onClick={close}>取消</button><button type="submit" className="primary" disabled={!!problem||total===value||s.working||!!s.pending||!!s.issue}>儲存總庫存</button></div>
+   </form>
+ </Modal>
+}
 export default function Market(){
  const s=useMarket();
  return <Dashboard s={s}/>;
 }
 function Dashboard({s,step=0}:{s:StoreState;step?:number}){
- const [tab,setTab]=useState<'store'|'reports'>('store');
+ const [tab,setTab]=useState<'store'|'reports'|'inventory'>(step>=6?'inventory':'store');
+ const [editing,edit]=useState<StockSnapshot|null>(step===7?{id:'A01',sold:8,total:26,version:8}:null);
  const [category,select]=useState(''),[query,search]=useState(''),[stock,filter]=useState(0);
  const [panel,show]=useState(step===1?'settings':step===5?'history':''),[target,undo]=useState<MarketEvent|null>(step===4?s.events[1]:null);
  const [drawer,expand]=useState(step===3);
@@ -123,7 +152,7 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
   if(step||!newest?.sku)return;
   highlight(newest.sku);const timer=setTimeout(()=>highlight(''),700);return ()=>clearTimeout(timer);
  },[newest?.seq]);
- useEffect(()=>{if(!s.role){show('');undo(null);expand(false);setTab('store')}},[s.role]);
+ useEffect(()=>{if(!s.role){edit(null);show('');undo(null);expand(false);setTab('store')}},[s.role]);
  useEffect(()=>{if(drawer){const old=document.body.style.overflow;document.body.style.overflow='hidden';return ()=>{document.body.style.overflow=old}}},[drawer]);
  if(s.boot)return <main className="loading"><Brand/><LoaderCircle className="spin" size={26}/></main>;
  if(!s.role)return <Enter s={s}/>;
@@ -145,17 +174,18 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
  });
  const close=()=>show('');
  const blocked=!s.online||!!s.pending||s.working||!!s.issue;
- const pause=!s.online||s.working||s.uncertain||!!s.issue||s.pending?.kind==='undo';
+ const pause=!s.online||s.working||s.uncertain||!!s.issue||!!s.pending&&s.pending.kind!=='sale';
  const count=s.orders.length;
- const change=(t:'store'|'reports')=>{setTab(t);window.scrollTo(0,0);expand(false)};
+ const change=(t:typeof tab)=>{setTab(t);window.scrollTo(0,0);expand(false)};
  function reset(){select('');search('');filter(0);window.scrollTo(0,0)}
  const armed=s.online&&!s.working;
- return <div className={'market'+(training?' trial':'')}>
-  <header className="mainHeader">
+ return <div className={'market'+(training?' trial':'')+(admin?' adminMarket':'')}>
+  <header className={'mainHeader'+(admin?' isAdmin':'')}>
    <div className="headInner">
     <button className="brandBtn" onClick={()=>{change('store');reset()}}><Brand/></button>
     <nav>
       <button className={tab==='store'?'selected':''} onClick={()=>change('store')}><Store size={20}/>收銀台</button>
+      {admin&&<button className={tab==='inventory'?'selected':''} onClick={()=>change('inventory')}><Package size={20}/>庫存管理</button>}
       {admin&&<button className={tab==='reports'?'selected':''} onClick={()=>change('reports')}><ChartColumn size={20}/>銷售分析</button>}
     </nav>
     <div className="rightActions">
@@ -167,9 +197,10 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
    {training&&<div className="practice"><FlaskConical size={17}/> 試用模式 · 不影響正式庫存 <button disabled={!!s.pending||!!s.issue} onClick={()=>show('settings')}>切換模式</button></div>}
    {s.issue&&<div className="lost conflict" role="alert"><CircleAlert size={19}/><span>{s.issue}</span><button onClick={()=>{expand(false);s.dismiss()}}>知道了</button></div>}
    {!armed&&!s.working&&<div className="lost" role="alert"><WifiOff size={18}/> 連線中斷，已暫停收銀。<button onClick={s.resync}>重新連線</button></div>}
-   {s.pending&&s.uncertain&&<div role="alert" className="lost">{s.orders.length} 筆等候確認，請勿重按商品。<button disabled={!s.online} onClick={s.retry}>核對及重試</button></div>}
+   {s.pending?.kind==='stock'&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在儲存 {s.pending.sku} 總庫存至 {s.pending.total} 件</div>}
+   {s.pending&&s.uncertain&&<div role="alert" className="lost">{s.pending.kind==='stock'?'庫存修改待確認，請勿重複修改。':s.orders.length+' 筆等候確認，請勿重按商品。'}<button disabled={!s.online} onClick={s.retry}>核對及重試</button></div>}
   </header>
-  {tab==='reports'&&admin?<Reports events={s.events} onUndo={undo} busy={!!s.pending||!!s.issue} offline={!armed} training={training}/>:<main className="storeBody">
+  {tab!=='store'&&admin?<Reports key={tab+s.mode} stockOnly={tab==='inventory'} onEdit={edit} events={s.events} onUndo={undo} busy={!!s.pending||!!s.issue} offline={!armed} training={training}/>:<main className="storeBody">
    <section className="shelf">
     <div className="toolbar">
      <div className="categories">{cats.map(({id,title,icon:Icon})=><button key={id} aria-pressed={category===id} onClick={()=>{select(id);search('');window.scrollTo(0,0)}}><Icon size={18}/>{title}</button>)}</div>
@@ -196,6 +227,7 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
    <aside className={'side'+(drawer?' open':'')}><Receipt s={s} mine={mine} undoed={undoed} undo={undo} close={()=>expand(false)} openHistory={()=>{expand(false);show('history')}}/></aside>
    <button className="bottomBar" onClick={()=>expand(true)}><span><ReceiptText size={21}/>{count?'暫計 · '+count+' 筆待確認':'本次小計 · '+current.length+' 件'}</span><b>{amount} 卍 <ChevronUp size={20}/></b></button>
   </main>}
+  {editing&&admin&&<StockEditor item={editing} s={s} close={()=>edit(null)}/>}
   {panel==='stock'&&<Modal title="篩選庫存" close={close}><div className="options">{filters.map((f,i)=><button key={f} onClick={()=>{filter(i);close();window.scrollTo(0,0)}} aria-pressed={stock===i}>{f}{stock===i&&<Check size={20}/>}</button>)}</div></Modal>}
   {panel==='settings'&&<ChangeSettings s={s} close={close} lock={()=>s.lock()}/>}
   {panel==='history'&&<Modal title="本機銷售紀錄" close={close}><div className="myLog">{!mine.length?<p>此裝置暫未有銷售紀錄。</p>:mine.map(e=><Line key={e.id} e={e} revoked={undoed.has(e.id)} undo={undo} disabled={blocked}/>)}</div></Modal>}
@@ -216,25 +248,34 @@ const lessons=[
  ['撤銷一件','按小計內商品旁的回轉箭嘴，核對商品和時間後按「確認撤銷」。'],
  ['查閱本機紀錄','按過「下一位」仍可從「本機銷售紀錄」撤銷。已劃線的商品已補回庫存。']
 ];
-export function Walkthrough(){
- const [step,pick]=useState(1);
+const stockLessons=[
+ ['找到商品','用管理碼登入「正式收銀」，按「庫存管理」，搜尋 A01，再按總庫存一欄的 26。'],
+ ['輸入新總庫存','將 26 改為 30。已售 8 件，餘量會由 18 增至 22 件。核對後按「儲存總庫存」。'],
+ ['核對同步結果','見到「已同步」後，核對 A01 總庫存 30、已售 8、餘量 22。修改紀錄可在「銷售分析」的「交易紀錄」查看。']
+];
+export function Walkthrough({stockGuide=false}:{stockGuide?:boolean}){
+ const [page,pick]=useState(1);
+ const pages=stockGuide?stockLessons:lessons;
+ const step=stockGuide?page+5:page;
  installCatalogue(catalog);
  const events:MarketEvent[]=[
   {id:'example-a',seq:1,sku:'A01',at:Date.parse('2026-12-18T10:21:03+08:00'),mine:true,station:'文具 1',remaining:25,kind:'sale',ref:null},
   {id:'example-b',seq:2,sku:'A02',at:Date.parse('2026-12-18T10:21:05+08:00'),mine:true,station:'文具 1',remaining:63,kind:'sale',ref:null},
   {id:'example-c',seq:3,sku:'A02',at:Date.parse('2026-12-18T10:21:11+08:00'),mine:true,station:'文具 1',remaining:64,kind:'undo',ref:'example-b'}
  ];
+ const stockExamples:MarketEvent[]=stockGuide?Array.from({length:8},(_,i)=>({...events[0],id:'sample-'+i,seq:i+1,remaining:25-i,at:events[0].at+5000*i})):[];
+ if(step===8)stockExamples.push({...events[0],id:'sample-edit',seq:9,at:events[0].at+60000,kind:'stock',previous:26,total:30,remaining:22});
  const orders:Order[]=step===2?[{id:'example-b',device:'example',mode:'live',station:'文具 1',sku:'A02',kind:'sale',ref:null}]:[];
  const noop=()=>{};
- const example:StoreState={role:'staff',mode:step===1?'practice':'live',station:'文具 1',
-  events:events.slice(0,[0,0,1,2,2,3][step]),orders,pending:orders[0]||null,working:false,
-  online:true,boot:false,error:'',note:null,cut:0,issue:'',uncertain:false,act:noop,rename:()=>false,
+ const example:StoreState={role:stockGuide?'admin':'staff',mode:step===1?'practice':'live',station:'文具 1',
+  events:stockGuide?stockExamples:events.slice(0,[0,0,1,2,2,3][step]),orders,pending:orders[0]||null,working:false,
+  online:true,boot:false,error:'',note:null,cut:0,issue:'',uncertain:false,act:noop,adjust:()=>false,rename:()=>false,
   login:async()=>{},lock:noop,next:noop,toast:noop,dismiss:noop,retry:noop,resync:async()=>{}};
  return <div className="demoPage">
   <div className="demoNav">
-    <div><b>操作示範　{step} / 5　{lessons[step-1][0]}</b><small>示例畫面，不能交易</small><p>{lessons[step-1][1]}</p></div>
-    <nav><button disabled={step===1} onClick={()=>pick(step-1)}>上一步</button>
-    {step<5?<button className="demoNext" onClick={()=>pick(step+1)}>下一步</button>:<button onClick={()=>pick(1)}>重看</button>}<a href="./">返回登入</a></nav>
+    <div><b>{stockGuide?'庫存示範':'操作示範'}　{page} / {pages.length}　{pages[page-1][0]}</b><small>示例畫面，不能交易</small><p>{pages[page-1][1]}</p></div>
+    <nav><button disabled={page===1} onClick={()=>pick(page-1)}>上一步</button>
+    {page<pages.length?<button className="demoNext" onClick={()=>pick(page+1)}>下一步</button>:<button onClick={()=>pick(1)}>重看</button>}<a href="./">返回登入</a></nav>
   </div>
   <div className="demoStage" inert><GuideMode.Provider value={true}><Dashboard s={example} step={step} key={step}/></GuideMode.Provider></div>
  </div>

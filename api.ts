@@ -1,6 +1,6 @@
 import catalogue from './products.json';
 import type {Product,MarketEvent,Role} from './model';
-export type Reply={error?:string;ok:boolean;events:MarketEvent[];token?:string;role?:Role;items?:Product[]};
+export type Reply={error?:string;reason?:string;ok:boolean;events:MarketEvent[];token?:string;role?:Role;items?:Product[]};
 let address='';
 async function endpoint():Promise<string>{
   if(address)return address;
