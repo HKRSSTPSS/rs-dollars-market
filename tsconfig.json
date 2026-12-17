@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target":"ES2022", "module":"ESNext", "moduleResolution":"Bundler",
+    "jsx":"react-jsx", "strict":true, "noEmit":true, "resolveJsonModule":true,
+    "skipLibCheck":true, "lib":["DOM","DOM.Iterable","ESNext"],
+    "types":["@cloudflare/workers-types"]
+  },
+  "include":["*.ts","*.tsx"]
+}

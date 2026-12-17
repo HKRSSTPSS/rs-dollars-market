@@ -1,0 +1,10 @@
+.dev.vars*
+.env*
+node_modules/
+dist/
+.wrangler/
+*.csv
+*.sqlite
+*.sqlite3
+*.tsbuildinfo
+public/

@@ -1,0 +1,12 @@
+{
+  "name":"rs-dollars-market",
+  "main":"worker.ts",
+  "compatibility_date":"2026-05-01",
+  "assets":{"directory":"./dist"},
+  "d1_databases":[{
+    "binding":"DB",
+    "database_name":"rs-dollars-market",
+    // Replace with your own database ID before deploying a separate instance.
+    "database_id":"00000000-0000-4000-8000-000000000000"
+  }]
+}
