@@ -15,7 +15,11 @@ function pooledRows_(stored){
   const stock={'A14-C':INITIAL['A14-C'],'A14-S':INITIAL['A14-S']};
   const left=Object.assign({},stock);
   return stored.map(r=>{
-    if(kind_(r)==='reset'){Object.assign(left,stock);return r;}
+    if(kind_(r)==='reset'){
+      if(carries_(r))Object.assign(stock,left);
+      else Object.assign(left,stock);
+      return r;
+    }
     const sku=r[1];
     if(!legacyFolder_(sku))return r;
     const other=sku==='A14-C'?'A14-S':'A14-C',combined=r.slice();
@@ -47,7 +51,11 @@ function splitView_(stored,removed){
   const sources=new Map(),soldAt=new Map(),display=new Map();
   for(let i=0;i<stored.length;i++){
     const r=stored[i],seq=i+1,k=kind_(r),index=codes.indexOf(r[1]);
-    if(k==='reset'){left=totals.slice();continue;}
+    if(k==='reset'){
+      if(carries_(r)){totals[0]=left[0];totals[1]=left[1];}
+      else left=totals.slice();
+      continue;
+    }
     if(index>=0){
       left[index]=r[6];
       if(k==='stock')totals[index]=r[7];
@@ -100,12 +108,44 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 function doGet() {
-  return json_({service:'rs-market-v2',stockEdit:true,salesEdit:true,salesReset:true,mergedA14:true,ready:STAFF.length===43 && ADMIN.length===43});
+  return json_({service:'rs-market-v2',stockEdit:true,salesEdit:true,salesReset:true,carryStock:true,mergedA14:true,ready:STAFF.length===43 && ADMIN.length===43});
 }
 // Original sale and undo rows have 7 fields. Inventory totals use 10 fields.
 // Sales corrections carry a distinct tag and remain a single atomic log append.
 function kind_(r) {
   return r[10]==='reset'?'reset':r[10]==='sold'?'sold':r.length===10?'stock':r[5]?'undo':'sale';
+}
+// One locked boundary row closes the old round. Derive openings from immutable
+// server balances, never from a client snapshot. Old iPads already handle
+// reset events with per-item totals, including an explicit zero.
+function carries_(r){return r[10]==='reset'&&r[11]==='carry';}
+function trackStock_(state,r){
+  const k=kind_(r);
+  if(k==='reset'){
+    if(carries_(r))Object.assign(state.totals,state.left);
+    state.left={};
+  }else{
+    if(k==='stock')state.totals[r[1]]=r[7];
+    state.left[r[1]]=r[6];
+  }
+}
+function balance_(rows,sku,initial,epoch,justSelling){
+  // Most taps only need the latest confirmed balance of this SKU.
+  if(justSelling){
+    for(let i=rows.length-1;i>=epoch;i--){
+      if(rows[i][1]===sku)return {qty:rows[i][6]};
+    }
+  }
+  const state={totals:{},left:{}};
+  let version=epoch;
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i];
+    if(r[1]!==sku && r[1]!=='*')continue;
+    trackStock_(state,r);
+    if(i>=epoch&&r[1]===sku)version=i+1;
+  }
+  const total=state.totals[sku]===undefined?initial:state.totals[sku];
+  return {total:total,qty:state.left[sku]===undefined?total:state.left[sku],version:version};
 }
 // A reduction cancels the most recent active units, including any manual additions.
 // Replay only for a correction or targeted undo. A manual batch takes constant space.
@@ -217,45 +257,38 @@ function doPost(e) {
           if(o.kind!=='sale'&&o.kind!=='undo')return json_({error:'invalid'});
           o.sku='A14';
         }
-        const reset=!!o && o.kind==='reset';
+        const carry=!!o && o.kind==='carry';
+        const boundary=carry || (!!o && o.kind==='reset');
         if(!o || o.device!==b.device || b.mode!==o.mode || typeof o.sku!=='string' ||
-          (reset?o.sku!=='*':!Object.prototype.hasOwnProperty.call(catalog,o.sku)) || typeof o.id!=='string' ||
+          (boundary?o.sku!=='*':!Object.prototype.hasOwnProperty.call(catalog,o.sku)) || typeof o.id!=='string' ||
           !/^[0-9a-f]{32}$/.test(o.id) || typeof o.station!=='string' ||
           !/^[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 _-]{0,17}$/.test(o.station) ||
-          !(['sale','stock','sold','reset'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
+          !(['sale','stock','sold','reset','carry'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
           return json_({error:'invalid'});
         const correction=o.kind==='sold',edit=o.kind==='stock'||correction;
         const value=correction?o.sold:o.total;
-        if((edit||reset) && a.role!=='admin')return json_({error:'forbidden'});
+        if((edit||boundary) && a.role!=='admin')return json_({error:'forbidden'});
         if(edit && (!Number.isSafeInteger(value)||value<0||value>999999||
             !Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
-        if(reset && (!Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
+        if(boundary && (!Number.isSafeInteger(o.version)||o.version<0))return json_({error:'invalid'});
         const dup=rows.find(r=>r[0]===o.id);
         if(dup) {
-          ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref && kind_(dup)===o.kind &&
-             (!edit || (dup[7]===value && dup[9]===o.version)) && (!reset || dup[9]===o.version);
+          ok=dup[1]===o.sku && dup[4]===b.device && dup[5]===o.ref && (carries_(dup)?'carry':kind_(dup))===o.kind &&
+             (!edit || (dup[7]===value && dup[9]===o.version)) && (!boundary || dup[9]===o.version);
           if(!ok)reason='conflict';
         }else if((o.epoch===undefined?0:o.epoch)!==epoch || since<epoch){
           ok=false;reason='round';
-        }else if(reset){
+        }else if(boundary){
           if(b.client!==3 || o.version!==rows.length || since!==o.version){ok=false;reason='stale';}
-          else if(!rows.slice(epoch).some(r=>kind_(r)==='sale'||kind_(r)==='sold')){ok=false;reason='empty';}
+          else if(!carry&&!rows.slice(epoch).some(r=>kind_(r)==='sale'||kind_(r)==='sold')){ok=false;reason='empty';}
           else {
-            append_(p,prefix,stored,rows,[o.id,'*',Date.now(),o.station,b.device,null,0,null,null,o.version,'reset']);
+            const marker=[o.id,'*',Date.now(),o.station,b.device,null,0,null,null,o.version,'reset'];
+            if(carry)marker.push('carry');
+            append_(p,prefix,stored,rows,marker);
           }
         }else {
-          // Every row carries the resulting balance. Stock edits also record the new
-          // total, previous total and expected last sequence for this product.
-          let total=catalog[o.sku],qty,version=epoch;
-          for(let i=rows.length-1;i>=0;i--){
-            const r=rows[i];
-            if(r[1]!==o.sku)continue;
-            if(i>=epoch && qty===undefined){qty=r[6];version=i+1;}
-            if(!edit&&!o.ref&&qty!==undefined)break;
-            if(kind_(r)==='stock'){total=r[7];break;}
-          }
-          if(qty===undefined)qty=total;
-          const sold=total-qty;
+          const {total,qty,version}=balance_(rows,o.sku,catalog[o.sku],epoch,o.kind==='sale');
+          const sold=edit?total-qty:0;
           if(edit){
             if(o.version!==version)reason='stale';
             else if(correction && value>total)reason='above';
@@ -282,18 +315,23 @@ function doPost(e) {
     const needCuts=(compat?stored:source.slice(since)).some(r=>kind_(r)==='sold'&&r[7]<r[8]);
     const removals=needCuts?reconciled_(stored).removed:new Map();
     const split=compat?splitView_(stored,removals):null;
-    const totals={},out=[];
-    const start=source.slice(since).some(r=>kind_(r)==='reset')?0:since;
+    const state={totals:{},left:{}},out=[];
+    const includeOpening=source.slice(since).some(r=>kind_(r)==='reset');
+    const start=includeOpening?0:since;
     for(let i=start;i<source.length;i++){
       const seq=i+1;
       for(const part of (split&&split.get(seq))||[{row:source[i],removed:removals.get(seq)}]){
         const r=part.row,kind=kind_(r);
-        if(kind==='stock')totals[r[1]]=r[7];
+        if(includeOpening)trackStock_(state,r);
         if(i<since)continue;
         const mine=r[4]===b.device,full=mine||a.role==='admin';
         const event={seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:kind,at:full?r[2]:0,
           station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6]};
-        if(kind==='reset'){event.totals=Object.assign({},totals);event.at=r[2];}
+        if(kind==='reset'){
+          event.totals=Object.assign({},state.totals);
+          if(carries_(r))event.carry=true;
+          event.at=r[2];
+        }
         if(kind==='stock'){event.total=r[7];event.previous=r[8];}
         if(kind==='sold'){
           event.sold=r[7];event.beforeSold=r[8];event.removed=part.removed;

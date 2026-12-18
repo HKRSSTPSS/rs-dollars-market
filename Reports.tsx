@@ -1,19 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Banknote, ChartNoAxesColumn,
   CircleCheck, Download, Package, Pencil, ReceiptText, Search, ShoppingBag,
-  Archive, RotateCcw, Store as StoreIcon, Timer, Undo2, X,
+  Archive, CircleArrowRight, RotateCcw, Store as StoreIcon, Timer, Undo2, X,
 } from "lucide-react";
-import { correctedUnits, salesDelta, roundStart, currentRound, products, type MarketEvent } from './model';
+import { correctedUnits, salesDelta, roundStart, currentRound, products, type MarketEvent, type RoundAction } from './model';
 import "./reports.css";
 
 export type StockSnapshot = {id:string;total:number;sold:number;version:number;sales?:boolean};
-export type ResetReview = {version:number;inventory:number;count:number;amount:number};
+export type RoundReview = {kind:RoundAction;version:number;inventory:number;count:number;amount:number};
 type Props = {
   onEdit: (item: StockSnapshot) => void;
-  onReset: (review: ResetReview) => void;
+  onReview: (review: RoundReview) => void;
   stockOnly: boolean;
   events: MarketEvent[];
   onUndo: (event: MarketEvent) => void;
@@ -30,6 +30,7 @@ const productText = (p: Product) => [p.id, p.name, p.category, p.alias].join(" "
 const local = (at: number) => new Date(at + 8 * 3600000).toISOString().slice(0, 19).replace("T", " ");
 const clock = (at: number) => local(at).slice(11);
 const day = (at: number) => local(at).slice(0, 10);
+const MINUTE_MS = 60_000;
 const duration = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return (s >= 3600 ? Math.floor(s / 3600) + " 小時 " : "") +
@@ -49,11 +50,10 @@ export function summarize(input: MarketEvent[]) {
   const start = sales[0]?.at;
   const byItem = new Map<string, MarketEvent[]>();
   const periods = new Map<number, { at: number; count: number; amount: number }>();
-  const interval = 15 * 60 * 1000;
   for (const sale of sales) {
     if (!byItem.has(sale.sku)) byItem.set(sale.sku, []);
     byItem.get(sale.sku)!.push(sale);
-    const at = Math.floor(sale.at / interval) * interval;
+    const at = Math.floor(sale.at / MINUTE_MS) * MINUTE_MS;
     const bucket = periods.get(at) ?? { at, count: 0, amount: 0 };
     bucket.count++;
     bucket.amount += catalog.get(sale.sku)!.price;
@@ -118,7 +118,7 @@ function Item({ p }: { p: Product }) {
     <div><small>{p.id}</small>{p.name}</div></div>;
 }
 
-export default function Reports({ events: history, onEdit, onReset, stockOnly, onUndo, undoing, busy, offline, training = false }: Props) {
+export default function Reports({ events: history, onEdit, onReview, stockOnly, onUndo, undoing, busy, offline, training = false }: Props) {
   const [archive,setArchive]=useState(0);
   const resets=useMemo(()=>history.filter(e=>e.kind==='reset').reverse(),[history]);
   const cutoff=resets.find(e=>e.seq===archive);
@@ -132,6 +132,17 @@ export default function Reports({ events: history, onEdit, onReset, stockOnly, o
   const [asc, setAsc] = useState(stockOnly);
   const size = products.length;
   const { inventory, start, count, manual, amount, rows, depleted, buckets, peak, ledger } = useMemo(() => summarize(events), [events, size]);
+  const review = (kind: RoundAction) => onReview({kind, inventory, count, amount, version: events.at(-1)?.seq ?? 0});
+  const chart = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const lastMinute = buckets.at(-1)?.at;
+  // Follow the newest minute on a small screen unless the teacher scrolled back.
+  useEffect(() => { followLatest.current = true; }, [archive]);
+  useEffect(() => {
+    const el = chart.current;
+    if (!el) followLatest.current = true;
+    else if (followLatest.current) el.scrollLeft = el.scrollWidth;
+  }, [lastMinute, archive]);
   const query = search.trim().toLowerCase();
   const listed = rows.filter(r => productText(r.p).includes(query)).sort((a,b) => {
     const diff = sort === "end" ? (a.end?.seq ?? 0) - (b.end?.seq ?? 0) :
@@ -181,13 +192,17 @@ export default function Reports({ events: history, onEdit, onReset, stockOnly, o
   return <div className={stockOnly ? "reports rp-stock" : "reports"}>
     {!stockOnly&&<div className="rp-round">
       <div><h2><ChartNoAxesColumn size={21}/>銷售分析</h2>
-      <p>{cutoff?'已封存 · '+local(cutoff.at)+' 由 '+cutoff.station+' 重置 · 只供查閱':opened?'本輪開始於 '+local(opened.at)+' · '+opened.station:'本輪銷售 · '+(training?'試用模式':'正式收銀')}</p></div>
+      <p>{cutoff?'已封存 · '+local(cutoff.at)+' · '+cutoff.station+(cutoff.carry?' 轉入下一輪':' 重置銷售分析')+' · 只供查閱':opened?'本輪開始於 '+local(opened.at)+(opened.carry?' · 承接上輪餘量':' · 已回復總庫存'):'本輪銷售 · '+(training?'試用模式':'正式收銀')}</p></div>
       {resets.length>0&&<label><Archive size={17}/><select aria-label="查看本輪或封存紀錄" value={archive} onChange={e=>{setArchive(Number(e.target.value));setSearch("");setLimit(80);}}>
         <option value={0}>本輪銷售</option>
-        {resets.map(e=><option key={e.seq} value={e.seq}>封存至 {local(e.at)}</option>)}
+        {resets.map(e=><option key={e.seq} value={e.seq}>封存至 {local(e.at)} · {e.carry?'承接餘量':'重置'}</option>)}
       </select></label>}
-      {!readOnly&&<button className="rp-reset" disabled={offline||busy||!events.some(e=>e.kind==='sale'||e.kind==='sold')}
-        onClick={()=>onReset({inventory,count,amount,version:events.at(-1)?.seq??0})}><RotateCcw size={16}/>重置銷售分析</button>}
+      {!readOnly&&<div className="rp-actions">
+        <button className="rp-carry" disabled={offline||busy} onClick={()=>review('carry')}>
+          <CircleArrowRight size={18}/>開啟下一輪</button>
+        <button className="rp-reset" disabled={offline||busy||!events.some(e=>e.kind==='sale'||e.kind==='sold')}
+          onClick={()=>review('reset')}><RotateCcw size={16}/>重置銷售分析</button>
+      </div>}
     </div>}
     <section className="rp-box rp-metrics" aria-label={stockOnly ? "全場庫存概況" : "全場銷售概況"}>
       {metrics.map(({ title, value, unit, icon: Icon }) =>
@@ -196,17 +211,20 @@ export default function Reports({ events: history, onEdit, onReset, stockOnly, o
     {!stockOnly && <div className="rp-insights">
       <section className="rp-box">
         <h2><ChartNoAxesColumn size={20} />分時銷量</h2>
-        <p>每 15 分鐘統計售出件數，只列有銷售的時段。</p>
+        <p>每分鐘統計售出件數，只列有銷售的時段。</p>
         {manual>0 && <p className="rp-manual">另有 {manual} 件補錄，已計入銷量及金額，未有原售出時間。</p>}
         {buckets.length ? <>
-          <div className="rp-chart" role="list" aria-label="分時銷量（件）">
+          <div className="rp-chart" role="list" aria-label="每分鐘銷量（件）" ref={chart}
+            onScroll={({ currentTarget: el }) => {
+              followLatest.current = el.scrollWidth - el.clientWidth - el.scrollLeft <= 2;
+            }}>
             {buckets.map(b => <div role="listitem" key={b.at} className={b.count === peak.count ? "rp-peak" : ""}
               title={local(b.at) + " · " + b.count + " 件 · " + b.amount + " 卍"}>
               <b>{b.count}</b><i style={{ height: Math.max(3, 93 * b.count / peak.count) }} />
               {multiDay && <small>{local(b.at).slice(5,10)}</small>}<small>{tick(b.at)}</small>
             </div>)}
           </div>
-          <div className="rp-foot">最高銷量 <b>{multiDay && local(peak.at).slice(5,10) + " "}{tick(peak.at)}–{tick(peak.at + 900000)}</b> · {peak.count} 件 · {qty(peak.amount)} 卍</div>
+          <div className="rp-foot">最高銷量 <b>{multiDay && local(peak.at).slice(5,10) + " "}{tick(peak.at)}</b> · {peak.count} 件 · {qty(peak.amount)} 卍</div>
         </> : <div className="rp-empty"><ChartNoAxesColumn size={32} />有實際售出時間後會顯示銷量走勢</div>}
       </section>
       <section className="rp-box">

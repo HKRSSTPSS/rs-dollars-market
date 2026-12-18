@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
-import {byID,installCatalogue,currentRound,type MarketEvent,type Order,type Role,type Mode} from './model';
+import {byID,installCatalogue,currentRound,type MarketEvent,type Order,type Role,type Mode,type RoundAction} from './model';
 import {call} from './api';
 const key='rs-market-2627-v2.';
 export function save(k:string,value:string){
@@ -85,7 +85,8 @@ export function useMarket(){
         const match=queue.current.filter(o=>confirmed.has(o.id)).at(-1)!;
         replace(remaining);
         if(!remaining.length){
-          if(match.kind==='reset')toast('銷售分析已重置，餘量已回復至總庫存。');
+          if(match.kind==='carry')toast('已開啟下一輪，開市庫存已承接上輪餘量。');
+          else if(match.kind==='reset')toast('銷售分析已重置，餘量已回復至總庫存。');
           else if(match.kind==='sale')toast('已確認售出 · 請核對小計');
           else if(match.kind==='sold')toast(match.sku+' 累計售出已更正為 '+match.sold+' 件');
           else if(match.kind==='stock')toast(match.sku+' 總庫存已更新至 '+match.total+' 件');
@@ -97,9 +98,9 @@ export function useMarket(){
       const currentOrders=queue.current.filter(o=>(o.epoch??0)===c.epoch);
       if(currentOrders.length!==queue.current.length){
         replace(currentOrders);
-        setIssue('銷售分析已重置，上一輪未確認的操作不會帶到本輪。請核對紀錄。');
+        setIssue('已開始新一輪，上一輪未確認的操作不會帶到本輪。請核對紀錄。');
       }else if(priorCursor && !reset.mine){
-        toast('管理員已重置銷售分析，庫存及小計已更新。');
+        toast(reset.carry?'已開啟下一輪，餘量不變，小計已歸零。':'管理員已重置銷售分析，庫存及小計已更新。');
       }
     }
   }
@@ -216,6 +217,11 @@ export function useMarket(){
       const p=byID[order.sku];
       replace(queue.current.filter(o=>o.id!==order.id));
       notify(null);
+      if(order.kind==='carry'){
+        setIssue(r.reason==='stale'?'交易或庫存有變，未有開啟下一輪。請核對最新餘量後再試。':
+          r.error==='forbidden'?'只有管理員可以開啟下一輪。':'未能開啟下一輪，請核對紀錄。');
+        return;
+      }
       if(order.kind==='reset'){
         setIssue(r.reason==='stale'?'交易紀錄有變，未有重置。請核對後再試。':
           r.reason==='empty'?'本輪未有銷售紀錄，無須重置。':'未能重置銷售分析，請核對紀錄。');
@@ -270,11 +276,11 @@ export function useMarket(){
     if(!replace([order],true))return false;
     notify(null);pump();return true;
   }
-  function resetSales(version:number){
+  function changeRound(version:number,kind:RoundAction){
     const c=ctx.current;
     if(role!=='admin'||!online||!navigator.onLine||Date.now()-c.last>12000||!c.token||
        loading.current||stalled.current||queue.current.length||issue||version!==c.cursor)return false;
-    const order:Order={id:uuid(),epoch:c.epoch,sku:'*',kind:'reset',version,ref:null,device:c.device,mode:c.mode,station};
+    const order:Order={id:uuid(),epoch:c.epoch,sku:'*',kind,version,ref:null,device:c.device,mode:c.mode,station};
     if(!replace([order],true))return false;
     notify(null);pump();return true;
   }
@@ -282,7 +288,7 @@ export function useMarket(){
     if(queue.current.length||issue||!online)return;
     setCut(ctx.current.cursor);save('cut.'+mode,String(ctx.current.cursor));toast('已清空本次小計，銷售紀錄已保留。');
   }
-  return {station,rename,role,mode,events:currentRound(events),history:events,resetSales,boot,working,error,online,note,login,lock,act,adjust,next,cut,toast,
+  return {station,rename,role,mode,events:currentRound(events),history:events,changeRound,boot,working,error,online,note,login,lock,act,adjust,next,cut,toast,
     orders,pending:orders[0]||null,uncertain,issue,dismiss:()=>setIssue(''),
     retry:()=>{if(queue.current.length&&navigator.onLine&&Date.now()-ctx.current.last<=12000){hold(false);pump()}else void sync()},
     resync:sync};

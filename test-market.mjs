@@ -258,3 +258,67 @@ assert(write(manager,'undo','A14',14,{ref:oldTap},13,14,'live').ok);
 assert.equal(legacyRead(till,14).events[0].remaining,1);
 assert.equal(sync(manager,'live',14).events[0].remaining,1);
 console.log('PASS Upgraded and unrefreshed tills share one last unit, one reversal, consistent balances, and the same sequence cursor.');
+
+// Carry-forward is one marker, not a batch of adjustments or a full restock.
+props.clear();cache.clear();
+assert.equal(payload({action:'health'}).carryStock,true);
+const supervisor=actor(adminPw),desk=actor(staffPw),desk2=actor(staffPw);
+assert.equal(write(desk,'carry','*',0).error,'forbidden');
+assert.equal(write(supervisor,'carry','A01',0).error,'invalid');
+assert.equal(write(supervisor,'carry','*',-1,{},0,0).error,'invalid');
+assert(write(supervisor,'stock','A01',0,{total:30}).ok);
+assert(write(supervisor,'sold','A01',1,{sold:8}).ok);
+assert(write(supervisor,'sold','A14',0,{sold:8},0,2).ok);
+const prevSale=id();
+assert(write(desk,'sale','A02',3,{id:prevSale}).ok);
+assert.equal(write(supervisor,'carry','*',3).reason,'stale');
+const carryId=id(),carryData={id:carryId,totals:{A01:9999,A14:100}};
+const following=write(supervisor,'carry','*',4,carryData);
+assert(following.ok);
+assert.equal(following.events.length,1);
+const boundary=following.events[0];
+assert.deepEqual([boundary.seq,boundary.kind,boundary.carry,boundary.totals],[5,'reset',true,{A01:22,A14:0,A02:63}]);
+assert(write(supervisor,'carry','*',4,carryData).ok);
+assert.equal(write(supervisor,'reset','*',4,{id:carryId}).reason,'conflict');
+assert.equal(write(supervisor,'carry','*',4).reason,'round');
+assert.equal(write(desk,'sale','A01',4).reason,'round');
+assert(!write(desk,'undo','A02',5,{ref:prevSale},5).ok);
+assert.deepEqual(sync(desk2,'practice',4).events[0].totals,boundary.totals);
+assert.equal(sync(desk,'live').events.length,0);
+assert(!write(desk2,'sale','A14',5,{},5).ok);
+assert.equal(write(supervisor,'sold','A01',5,{sold:23},5).reason,'above');
+const newSaleId=id();
+assert.equal(write(desk,'sale','A01',5,{id:newSaleId},5).events[0].remaining,21);
+assert.equal(write(desk,'undo','A01',6,{ref:newSaleId},5).events[0].remaining,22);
+assert.equal(write(desk2,'sale','A01',7,{},5).events[0].remaining,21);
+const refill=write(supervisor,'reset','*',8,{},5);
+assert.deepEqual(refill.events[0].totals,boundary.totals);
+assert(!refill.events[0].carry);
+assert.equal(write(desk,'sale','A01',9,{},9).events[0].remaining,21);
+assert.equal(write(supervisor,'stock','A14',9,{total:2},9,10).events[0].previous,0);
+assert.equal(write(desk2,'sale','A14',11,{},9).events[0].remaining,1);
+assert.deepEqual(write(supervisor,'carry','*',12,{},9).events[0].totals,{A01:21,A02:63,A14:1});
+assert.equal(write(desk2,'sale','A14',13,{},13).events[0].remaining,0);
+assert(!write(desk,'sale','A14',14,{},13).ok);
+assert.equal(write(supervisor,'carry','*',14,{},13).events[0].totals.A14,0);
+cache.clear();
+const rounds=sync(supervisor,'practice').events.filter(e=>e.kind==='reset');
+assert.deepEqual(rounds.map(e=>[e.totals.A01,e.totals.A14,e.totals.A02,!!e.carry]),
+  [[22,0,63,true],[22,0,63,false],[21,1,63,true],[21,0,63,true]]);
+assert.equal(sync(supervisor,'practice').events.length,15);
+assert(!locked);
+console.log('PASS Carry after stock edits, sales and corrections, authoritative opening balances, scope, zero stock, retries, races, reversals, reset and replay.');
+
+// Previous releases still see reset-compatible opening balances, including split A14.
+assert(sendOld(desk,'A14-C','sale',0).ok);
+assert(sendOld(desk2,'A14-S','sale',0).ok);
+assert.equal(write(supervisor,'carry','*',2,{},0,2,'live').events[0].totals.A14,6);
+assert.deepEqual(legacyRead(desk,2).events[0].totals,{'A14-C':4,'A14-S':2});
+assert(sendOld(supervisor,'A14-C','stock',3,{total:7,epoch:3}).reason==='round'); // stale cursor
+assert.equal(write(desk,'sale','A14',3,{},3,3,'live').events[0].remaining,5);
+assert.equal(write(supervisor,'carry','*',4,{},3,4,'live').events[0].totals.A14,5);
+assert.deepEqual(legacyRead(desk,4).events[0].totals,{'A14-C':3,'A14-S':2});
+assert.equal(write(desk,'sale','A14',5,{},5,5,'live').events[0].remaining,4);
+assert.equal(write(supervisor,'reset','*',6,{},5,6,'live').events[0].totals.A14,5);
+assert.deepEqual(legacyRead(desk,6).events[0].totals,{'A14-C':3,'A14-S':2});
+console.log('PASS Shared A14 stays consistent when pooled, carried and reset on older iPads.');

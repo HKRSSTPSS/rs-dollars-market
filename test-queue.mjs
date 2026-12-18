@@ -184,8 +184,8 @@ ok(manualReport.includes('封存至')&&manualReport.includes('重置銷售分析
 const demoSales=renderToStaticMarkup(React.createElement(Walkthrough,{salesGuide:true}));
 ok(demoSales.includes('銷量示範')&&demoSales.includes('A01 更正銷量，已售 8 件'));
 requests=[];
-assert(render().resetSales(4));
-assert(!render().resetSales(4));
+assert(render().changeRound(4,'reset'));
+assert(!render().changeRound(4,'reset'));
 const resetSend=actions('send')[0];assert.equal(resetSend.input.order.kind,'reset');
 const newRound={...opening,seq:5,id:resetSend.input.order.id,mine:true};
 resetSend.resolve({ok:true,events:[newRound]});await after();
@@ -229,3 +229,47 @@ for(const markup of [priceBoard,html(),tbl]){
 const folders=summarize([{...sale,sku:'A14',remaining:7},{...sale2,sku:'A14',remaining:6}]);
 assert.deepEqual([folders.inventory,folders.count,folders.amount,folders.rows.find(r=>r.id==='A14').remaining],[1071,2,30,6]);
 console.log('PASS One A14 at 15 RS dollars across public prices, checkout and analytics.');
+
+// Hong Kong minute boundaries, gaps, reversals, corrections and peak amount.
+const minute=Date.parse('2026-12-18T10:21:00+08:00');
+const timed=[0,59999,60000,119999,120000,180001,240000].map((offset,i)=>({
+  ...sale,id:'m'+i,seq:i+1,at:minute+offset,remaining:25-i
+}));
+timed.push({...timed[4],seq:8,id:'m7',kind:'undo',ref:'m4',remaining:20,at:minute+250000});
+timed.push({...timed[6],seq:9,id:'m8',kind:'sold',beforeSold:6,sold:5,remaining:21,removed:[[7,1]],at:minute+260000});
+const trend=summarize(timed);
+assert.deepEqual(trend.buckets.map(b=>[(b.at-minute)/60000,b.count,b.amount]),[[0,2,4],[1,2,4],[3,1,2]]);
+assert.equal(trend.peak.at,minute);
+const midnight=Date.parse('2026-12-18T23:59:59.999+08:00');
+const days=summarize([{...sale,at:midnight},{...sale2,at:midnight+1}]);
+assert.deepEqual(days.buckets.map(b=>b.at),[midnight-59999,midnight+1]);
+const guideRound=renderToStaticMarkup(React.createElement(Walkthrough,{roundGuide:true}));
+assert(guideRound.includes('每分鐘統計售出件數')&&guideRound.includes('開啟下一輪')&&guideRound.includes('重置銷售分析'));
+assert(guideRound.includes('最高銷量 <b>10:22</b> · 4 件 · 8 卍'));
+assert(!guideRound.includes('10:23')&&!guideRound.includes('每 15 分鐘'));
+assert.equal((guideRound.match(/role="listitem"/g)||[]).length,3);
+console.log('PASS Individual active minutes in HKT, midnight, reversals, corrections and the peak minute in the guide.');
+
+const beforeCarry=render().events.at(-1).seq;
+const seenVersion=render().events[0].seq;
+requests=[];
+assert(!render().changeRound(beforeCarry-1,'carry'));
+assert(render().changeRound(beforeCarry,'carry'));
+assert(!render().changeRound(beforeCarry,'carry'));
+assert(!render().changeRound(beforeCarry,'reset'));
+const queuedCarry=actions('send')[0].input.order;
+assert.deepEqual([queuedCarry.kind,queuedCarry.epoch,queuedCarry.version,queuedCarry.sku],['carry',seenVersion,beforeCarry,'*']);
+ok(html().includes('正在封存本輪紀錄，按目前餘量開啟下一輪'));
+const carried={...opening,seq:beforeCarry+1,carry:true,id:queuedCarry.id,totals:{A01:30,A02:56},mine:true};
+actions('send')[0].resolve({ok:true,events:[carried]});await after();
+assert.equal(render().pending,null);
+assert.equal(render().events.length,1);
+assert(render().note.text.includes('承接上輪餘量'));
+const summary=summarize(render().history);
+assert.deepEqual([summary.amount,summary.count,summary.buckets.length,summary.ledger.length,summary.rows[1].initial,summary.rows[1].remaining],[0,0,0,0,56,56]);
+assert(html().includes('庫存 56')&&html().includes('本次小計 · 0 件'));
+const oldEvents=[...timed,{...carried,seq:10,totals:{A01:21,A14:0}}];
+const zero=summarize(oldEvents);
+assert.deepEqual([zero.inventory,zero.rows.find(x=>x.id==='A14').remaining,zero.count,zero.depleted.length],[1058,0,0,0]);
+assert.equal(summarize(oldEvents.slice(0,-1)).count,5);
+console.log('PASS Carry preview request, double-click protection, new opening totals, clean chart and receipt, preserved archive.');

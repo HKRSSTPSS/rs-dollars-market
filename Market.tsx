@@ -1,12 +1,12 @@
 "use client";
 import {createContext,useContext,useState,useEffect,useRef,type ReactNode} from 'react';
 import {QrCode,ChartColumn, Store,PackageOpen, LayoutGrid,PencilRuler,Dices,Gamepad2,ChevronDown, ChevronUp, SlidersHorizontal, Search, X, WifiOff, Undo2, CircleCheck, History, Tablet, LockKeyhole, KeyRound, LoaderCircle, CircleAlert, ReceiptText, ShoppingBag, FlaskConical, Package, Check, Banknote, Eye, EyeOff} from 'lucide-react';
-import {roundStart,correctedUnits,products,byID,hkClock,type MarketEvent,type Mode,type Order,installCatalogue} from './model';
+import {currentRound,roundStart,correctedUnits,products,byID,hkClock,type MarketEvent,type Mode,type Order,installCatalogue} from './model';
 import {useMarket} from './useMarket';
 import {health} from './api';
 import {Browse} from './Browse';
 import catalog from './products.json';
-import Reports, {type StockSnapshot,type ResetReview} from './Reports';
+import Reports, {summarize,type StockSnapshot,type RoundReview} from './Reports';
 
 type StoreState=ReturnType<typeof useMarket>;
 const cats=[{id:'',title:'全部',icon:LayoutGrid},{id:'A',title:'文具',icon:PencilRuler},{id:'B',title:'桌遊',icon:Dices},{id:'C',title:'舒壓玩具',icon:Gamepad2}];
@@ -105,7 +105,7 @@ function Receipt({s,mine,undoed,undo,close,openHistory}:{s:StoreState;mine:Marke
    <div className="bill">
     {current.length===0?<div className="noItems"><div className="emptyBag"><ShoppingBag size={36} strokeWidth={1.55}/><i>✦</i></div><strong>暫未有商品</strong><span>輕觸商品圖，即售出一件</span></div>:
     <div className="billList">{current.map(e=><Line e={e} key={e.id} undo={undo} disabled={!s.online||!!s.pending||!!s.issue}/>)}</div>}
-    <div className="end"><button className="primary wide" disabled={!current.length||!!s.pending||!!s.issue||!s.online||s.working} onClick={()=>{s.next();close()}}>{s.pending?<><LoaderCircle size={18} className="spin"/>{s.uncertain?'待核對':s.pending.kind==='reset'?'重置中':s.pending.kind==='sold'?'更正銷量中':s.pending.kind==='stock'?'儲存庫存中':s.pending.kind==='undo'?'撤銷中':'等待確認 '+s.orders.length+' 件'}</>:<><CircleCheck size={20}/>下一位</>}</button><small>{s.pending?'確認後才收款及交貨':'只清空小計，已售商品不會回庫'}</small></div>
+    <div className="end"><button className="primary wide" disabled={!current.length||!!s.pending||!!s.issue||!s.online||s.working} onClick={()=>{s.next();close()}}>{s.pending?<><LoaderCircle size={18} className="spin"/>{s.uncertain?'待核對':s.pending.kind==='carry'?'開啟下一輪中':s.pending.kind==='reset'?'重置中':s.pending.kind==='sold'?'更正銷量中':s.pending.kind==='stock'?'儲存庫存中':s.pending.kind==='undo'?'撤銷中':'等待確認 '+s.orders.length+' 件'}</>:<><CircleCheck size={20}/>下一位</>}</button><small>{s.pending?'確認後才收款及交貨':'只清空小計，已售商品不會回庫'}</small></div>
    </div>
    <button className="historyBtn" onClick={openHistory}><span><History size={19}/>本機銷售紀錄</span><b>{today.length} 件</b></button>
  </>
@@ -181,22 +181,25 @@ export function SalesEditor({s,item,close}:{s:StoreState;item:StockSnapshot;clos
    </form>
  </Modal>
 }
-function ResetDialog({s,review,close}:{s:StoreState;review:ResetReview;close:()=>void}){
+function RoundDialog({s,review,close}:{s:StoreState;review:RoundReview;close:()=>void}){
  const [failed,setFailed]=useState(false);
  const stale=review.version!==(s.events.at(-1)?.seq??0);
  const mode=s.mode==='practice'?'試用':'正式';
- return <Modal title={'重置'+mode+'銷售分析？'} close={close}>
-   <p>所有{mode}收銀台的本輪銷售及小計將歸零。每款商品的餘量會回復至目前設定的總庫存。</p>
+ const carry=review.kind==='carry';
+ const remaining=review.inventory-review.count;
+ return <Modal title={carry?'開啟下一輪'+mode+'銷售？':'重置'+mode+'銷售分析？'} close={close}>
+   {carry?<p>每款商品的現有餘量會成為下一輪的開市庫存。售罄商品維持 0 件。所有{mode}收銀台的銷量、金額及小計會由零開始。</p>:
+     <p>所有{mode}收銀台的本輪銷售及小計將歸零。每款商品的餘量會回復至目前設定的總庫存。</p>}
    <div className="salesPreview">
      <div>累計售出<strong>{review.count} → 0 件</strong></div>
      <div>回收卍能鈔<strong>{review.amount} → 0 卍</strong></div>
-     <div>可售餘量<strong>{review.inventory-review.count} → {review.inventory} 件</strong></div>
+     <div>{carry?'餘量 → 下輪開市庫存':'可售餘量'}<strong>{remaining} → {carry?remaining:review.inventory} 件</strong></div>
    </div>
-   <p className="resetNote">本輪紀錄會封存，日後可查閱及匯出。{mode==='正式'?'試用':'正式'}模式不受影響。</p>
+   <p className="resetNote">請先確認各收銀台已同步。本輪紀錄會封存，日後可查閱及匯出。{mode==='正式'?'試用':'正式'}模式不受影響。</p>
    {(stale||failed||!s.online)&&<p role="alert" className="warn">{stale?'交易紀錄有變，請關閉後重新核對。':'請關閉視窗，檢查連線後重試。'}</p>}
    <div className="confirm"><button onClick={close}>取消</button>
-    <button className="primary resetConfirm" disabled={stale||failed||s.working||!!s.issue||!!s.pending||!s.online}
-      onClick={()=>{if(s.resetSales(review.version))close();else setFailed(true)}}>確認重置{mode}數據</button>
+    <button className={carry?'primary':'primary resetConfirm'} disabled={stale||failed||s.working||!!s.issue||!!s.pending||!s.online}
+      onClick={()=>{if(s.changeRound(review.version,review.kind))close();else setFailed(true)}}>{carry?'確認開啟下一輪':'確認重置'+mode+'數據'}</button>
    </div>
  </Modal>
 }
@@ -205,11 +208,15 @@ export default function Market(){
  return <Dashboard s={s}/>;
 }
 function Dashboard({s,step=0}:{s:StoreState;step?:number}){
- const [tab,setTab]=useState<'store'|'reports'|'inventory'>(step>=6?'inventory':'store');
+ const [tab,setTab]=useState<'store'|'reports'|'inventory'>(step>=12?'reports':step>=6?'inventory':'store');
  const [editing,edit]=useState<StockSnapshot|null>(step===7||step===10?{id:'A01',sold:8,total:26,version:8,sales:step===10}:null);
- const [review,reviewReset]=useState<ResetReview|null>(null);
+ const [review,setReview]=useState<RoundReview|null>(()=>{
+   if(step!==13)return null;
+   const {inventory,count,amount}=summarize(s.events);
+   return {kind:'carry',version:s.events.at(-1)?.seq??0,inventory,count,amount};
+ });
  const opening=roundStart(s.events),epoch=opening?.seq??0;
- useEffect(()=>{if(!step){reviewReset(null);edit(null)}},[epoch,s.role,s.mode]);
+ useEffect(()=>{if(!step){setReview(null);edit(null)}},[epoch,s.role,s.mode]);
  const [category,select]=useState(''),[query,search]=useState(''),[stock,filter]=useState(0);
  const [panel,show]=useState(step===1?'settings':step===5?'history':'');
  const [drawer,expand]=useState(step===3||step===4);
@@ -273,12 +280,13 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
    {s.issue&&<div className="lost conflict" role="alert"><CircleAlert size={19}/><span>{s.issue}</span><button onClick={()=>{expand(false);s.dismiss()}}>知道了</button></div>}
    {!armed&&!s.working&&<div className="lost" role="alert"><WifiOff size={18}/> 連線中斷，已暫停收銀。<button onClick={s.resync}>重新連線</button></div>}
    {returning&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在撤銷 {returning.sku} · 補回 1 件 · 扣回 {byID[returning.sku].price} 卍</div>}
+   {s.pending?.kind==='carry'&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在封存本輪紀錄，按目前餘量開啟下一輪</div>}
    {s.pending?.kind==='reset'&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在封存本輪紀錄及重置銷售分析</div>}
    {s.pending?.kind==='sold'&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在更正 {s.pending.sku} 累計售出至 {s.pending.sold} 件</div>}
    {s.pending?.kind==='stock'&&!s.uncertain&&<div className="savingStock" role="status"><LoaderCircle size={16} className="spin"/>正在儲存 {s.pending.sku} 總庫存至 {s.pending.total} 件</div>}
-   {s.pending&&s.uncertain&&<div role="alert" className="lost">{s.pending.kind==='reset'?'重置待核對，請勿重複操作。':s.pending.kind==='undo'?'撤銷待核對，請勿重複操作。':s.pending.kind==='sold'?'銷量更正待確認，請勿重複修改。':s.pending.kind==='stock'?'庫存修改待確認，請勿重複修改。':s.orders.length+' 筆等候確認，請勿重按商品。'}<button disabled={!s.online} onClick={s.retry}>核對及重試</button></div>}
+   {s.pending&&s.uncertain&&<div role="alert" className="lost">{s.pending.kind==='carry'?'開啟下一輪待核對，請勿重複操作。':s.pending.kind==='reset'?'重置待核對，請勿重複操作。':s.pending.kind==='undo'?'撤銷待核對，請勿重複操作。':s.pending.kind==='sold'?'銷量更正待確認，請勿重複修改。':s.pending.kind==='stock'?'庫存修改待確認，請勿重複修改。':s.orders.length+' 筆等候確認，請勿重按商品。'}<button disabled={!s.online} onClick={s.retry}>核對及重試</button></div>}
   </header>
-  {tab!=='store'&&admin?<Reports key={tab+s.mode+epoch} onReset={reviewReset} stockOnly={tab==='inventory'} undoing={returning?.ref} onEdit={edit} events={s.history} onUndo={undo} busy={!!s.pending||!!s.issue} offline={!armed} training={training}/>:<main className="storeBody">
+  {tab!=='store'&&admin?<Reports key={tab+s.mode+epoch} onReview={setReview} stockOnly={tab==='inventory'} undoing={returning?.ref} onEdit={edit} events={s.history} onUndo={undo} busy={!!s.pending||!!s.issue} offline={!armed} training={training}/>:<main className="storeBody">
    <section className="shelf">
     <div className="toolbar">
      <div className="categories">{cats.map(({id,title,icon:Icon})=><button key={id} aria-pressed={category===id} onClick={()=>{select(id);search('');window.scrollTo(0,0)}}><Icon size={18}/>{title}</button>)}</div>
@@ -305,7 +313,7 @@ function Dashboard({s,step=0}:{s:StoreState;step?:number}){
    <aside className={'side'+(drawer?' open':'')}><Receipt s={s} mine={mine} undoed={undoed} undo={undo} close={()=>expand(false)} openHistory={()=>{expand(false);show('history')}}/></aside>
    <button className="bottomBar" onClick={()=>expand(true)}><span><ReceiptText size={21}/>{count?'暫計 · '+count+' 筆待確認':'本次小計 · '+current.length+' 件'}</span><b>{amount} 卍 <ChevronUp size={20}/></b></button>
   </main>}
-  {review&&admin&&<ResetDialog s={s} review={review} close={()=>reviewReset(null)}/>}
+  {review&&admin&&<RoundDialog s={s} review={review} close={()=>setReview(null)}/>}
   {editing&&admin&&(editing.sales?<SalesEditor item={editing} s={s} close={()=>edit(null)}/>:<StockEditor item={editing} s={s} close={()=>edit(null)}/>)}
   {panel==='stock'&&<Modal title="篩選庫存" close={close}><div className="options">{filters.map((f,i)=><button key={f} onClick={()=>{filter(i);close();window.scrollTo(0,0)}} aria-pressed={stock===i}>{f}{stock===i&&<Check size={20}/>}</button>)}</div></Modal>}
   {panel==='settings'&&<ChangeSettings s={s} close={close} lock={()=>s.lock()}/>}
@@ -332,30 +340,36 @@ const salesLessons=[
  ['更正銷量','多記了 2 件，將累計售出由 8 改為 6。核對餘量及金額後按「儲存銷量」。'],
  ['核對同步結果','見到「已同步」後，核對 A01 已售 6 件、餘量 20 件。可在「銷售分析」的「交易紀錄」查看更正。']
 ];
-export function Walkthrough({stockGuide=false,salesGuide=false}:{stockGuide?:boolean;salesGuide?:boolean}){
+const roundLessons=[
+ ['選擇開啟下一輪','用管理碼登入，進入「銷售分析」，按「開啟下一輪」。下方圖表按分鐘顯示有銷售的時段。'],
+ ['核對開市庫存','請先確認各收銀台已同步。例子中全場餘下 1,063 件，確認開啟下一輪後仍有 1,063 件。'],
+ ['查看本輪及封存紀錄','本輪銷量及金額由零開始。按「本輪銷售」可選擇已封存的上一輪，查閱或匯出紀錄。']
+];
+export function Walkthrough({stockGuide=false,salesGuide=false,roundGuide=false}:{stockGuide?:boolean;salesGuide?:boolean;roundGuide?:boolean}){
  const [page,pick]=useState(1);
- const pages=salesGuide?salesLessons:stockGuide?stockLessons:lessons;
- const step=salesGuide?page+8:stockGuide?page+5:page;
- const adminGuide=stockGuide||salesGuide;
+ const pages=roundGuide?roundLessons:salesGuide?salesLessons:stockGuide?stockLessons:lessons;
+ const step=roundGuide?page+11:salesGuide?page+8:stockGuide?page+5:page;
+ const adminGuide=stockGuide||salesGuide||roundGuide;
  installCatalogue(catalog);
  const events:MarketEvent[]=[
   {id:'example-a',seq:1,sku:'A01',at:Date.parse('2026-12-18T10:21:03+08:00'),mine:true,station:'文具 1',remaining:25,kind:'sale',ref:null},
   {id:'example-b',seq:2,sku:'A02',at:Date.parse('2026-12-18T10:21:05+08:00'),mine:true,station:'文具 1',remaining:63,kind:'sale',ref:null},
   {id:'example-c',seq:3,sku:'A02',at:Date.parse('2026-12-18T10:21:11+08:00'),mine:true,station:'文具 1',remaining:64,kind:'undo',ref:'example-b'}
  ];
- const stockExamples:MarketEvent[]=adminGuide?Array.from({length:8},(_,i)=>({...events[0],id:'sample-'+i,seq:i+1,remaining:25-i,at:events[0].at+5000*i})):[];
+ const stockExamples:MarketEvent[]=adminGuide?Array.from({length:8},(_,i)=>({...events[0],id:'sample-'+i,seq:i+1,remaining:25-i,at:events[0].at+(roundGuide?[0,12000,24000,60000,72000,96000,110000,180000][i]:5000*i)})):[];
+ if(step===14)stockExamples.push({...events[0],id:'sample-round',seq:9,at:events[0].at+240000,kind:'reset',sku:'*',remaining:0,carry:true,totals:{A01:18}});
  if(step===11)stockExamples.push({...events[0],id:'sample-sold',seq:9,at:events[0].at+60000,kind:'sold',beforeSold:8,sold:6,remaining:20,removed:[[8,1],[7,1]]});
  if(step===8)stockExamples.push({...events[0],id:'sample-edit',seq:9,at:events[0].at+60000,kind:'stock',previous:26,total:30,remaining:22});
  const orders:Order[]=step===2?[{id:'example-b',device:'example',mode:'live',station:'文具 1',sku:'A02',kind:'sale',ref:null}]:[];
  const noop=()=>{};
  const demoEvents=adminGuide?stockExamples:events.slice(0,[0,0,1,2,2,3][step]);
  const example:StoreState={role:adminGuide?'admin':'staff',mode:step===1?'practice':'live',station:'文具 1',
-  events:demoEvents,history:demoEvents,resetSales:()=>false,orders,pending:orders[0]||null,working:false,
+  events:currentRound(demoEvents),history:demoEvents,changeRound:()=>false,orders,pending:orders[0]||null,working:false,
   online:true,boot:false,error:'',note:null,cut:0,issue:'',uncertain:false,act:noop,adjust:()=>false,rename:()=>false,
   login:async()=>{},lock:noop,next:noop,toast:noop,dismiss:noop,retry:noop,resync:async()=>{}};
  return <div className="demoPage">
   <div className="demoNav">
-    <div><b>{salesGuide?'銷量示範':stockGuide?'庫存示範':'操作示範'}　{page} / {pages.length}　{pages[page-1][0]}</b><small>示例畫面，不能交易</small><p>{pages[page-1][1]}</p></div>
+    <div><b>{roundGuide?'開啟下一輪示範':salesGuide?'銷量示範':stockGuide?'庫存示範':'操作示範'}　{page} / {pages.length}　{pages[page-1][0]}</b><small>示例畫面，不能交易</small><p>{pages[page-1][1]}</p></div>
     <nav><button disabled={page===1} onClick={()=>pick(page-1)}>上一步</button>
     {page<pages.length?<button className="demoNext" onClick={()=>pick(page+1)}>下一步</button>:<button onClick={()=>pick(1)}>重看</button>}<a href="./">返回登入</a></nav>
   </div>

@@ -10,10 +10,12 @@ export type MarketEvent = {
   seq:number; id:string; sku:string; kind:"sale"|"undo"|"stock"|"sold"|"reset"; at:number;
   total?:number; previous?:number; sold?:number; beforeSold?:number;
   totals?:Record<string,number>;
+  carry?:boolean; // Round boundary with each SKU's closing quantity as the next opening.
   removed?:[number,number][]; // [source sequence, number of corrected units]
   station:string; ref:string|null; remaining:number; mine?:boolean;
 };
-export type Order = {id:string;kind:"sale"|"undo"|"stock"|"sold"|"reset";sku:string;station:string;ref:string|null;mode:Mode;device:string;total?:number;sold?:number;version?:number;epoch?:number};
+export type RoundAction = "reset"|"carry";
+export type Order = {id:string;kind:"sale"|"undo"|"stock"|"sold"|RoundAction;sku:string;station:string;ref:string|null;mode:Mode;device:string;total?:number;sold?:number;version?:number;epoch?:number};
 export type Mode = "live" | "practice";
 export type Role = "staff" | "admin";
 export const hkClock=(time:number)=>new Date(time+28800000).toISOString().slice(11,19);
