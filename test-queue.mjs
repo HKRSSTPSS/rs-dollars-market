@@ -70,14 +70,14 @@ page=html();ok(page.includes('本次小計'));ok(page.includes('17<span>卍能�
 render().next();assert.equal(render().cut,4);ok(html().includes('暫未有商品'));
 console.log('PASS Four taps rendered before network replies, limited concurrency, out-of-order replies, polling acknowledgements and post-payment reset.');
 requests=[];
-const other={...x,sku:'A14-S',seq:5,id:'change-5',mine:false,remaining:1};
+const other={...x,sku:'A14',seq:5,id:'change-5',mine:false,remaining:1};
 const refresh=render().resync();actions('sync')[0].resolve({ok:true,events:[other]});await refresh;
-render().act('A14-S');render().act('A14-S');assert.equal(actions('send').length,1);
+render().act('A14');render().act('A14');assert.equal(actions('send').length,1);
 ok(html().includes('15<span>卍能鈔'));
 actions('send')[0].resolve({ok:false,events:[{...other,seq:6,remaining:0,id:'change-6'}]});await after();
 ok(render().issue.includes('已售罄'));
 ok(html().includes('0<span>卍能鈔'));ok(html().includes('請勿交貨'));
-render().dismiss();render().act('A14-S');assert.equal(actions('send').length,1);
+render().dismiss();render().act('A14');assert.equal(actions('send').length,1);
 console.log('PASS Last-unit rejection removes the provisional price and blocks further sales of an empty item.');
 requests=[];
 render().act('A05');render().act('A06');
@@ -156,7 +156,7 @@ assert.equal(sum.buckets[0].count,2);
 const natural=summarize([sale,{...stock,total:2,remaining:1},{...sale2,remaining:0}]);
 assert.equal(natural.depleted[0].end.seq,3);
 const tbl=renderToStaticMarkup(React.createElement(Reports,{events:render().events,stockOnly:true,offline:false,busy:false}));
-assert.equal((tbl.match(/修改總庫存，現有/g)||[]).length,51);
+assert.equal((tbl.match(/修改總庫存，現有/g)||[]).length,50);
 ok(tbl.includes('A01 修改總庫存，現有 2 件'));ok(tbl.includes('1,047'));
 const {StockEditor}=load('Market.tsx',{'./model':model,'./useMarket':{},'./api':api,'./Reports':{},'./Browse':{},'./products.json':{default:products}});
 const modal=version=>renderToStaticMarkup(React.createElement(StockEditor,{s:render(),item:{...sum.rows[0],version}}));
@@ -215,3 +215,17 @@ const reversing=actions('send')[2];
 reversing.resolve({ok:true,events:[row(reversing.input.order,9,56)]});await after();
 ok(html().includes('庫存 56'));ok(render().note.text.includes('扣回 5 卍'));
 console.log('PASS One-tap reversal, double-tap suppression, immediate balance, price deduction and final server confirmation.');
+
+const a14=products.filter(p=>p.code==='A14');
+assert.equal(products.length,50);assert.equal(a14.length,1);
+assert.deepEqual([a14[0].id,a14[0].name,a14[0].price,a14[0].initial],['A14','紐扣文件夾',15,8]);
+const {Browse}=load('Browse.tsx',{'./products.json':{default:products}});
+const priceBoard=renderToStaticMarkup(React.createElement(Browse,{close:()=>{}}));
+assert.equal((priceBoard.match(/>紐扣文件夾</g)||[]).length,1);
+for(const markup of [priceBoard,html(),tbl]){
+ ok(markup.includes('紐扣文件夾'));
+ ok(!/A14-[CS]|Chiikawa 紐扣文件夾|SANRIO 紐扣文件夾/.test(markup));
+}
+const folders=summarize([{...sale,sku:'A14',remaining:7},{...sale2,sku:'A14',remaining:6}]);
+assert.deepEqual([folders.inventory,folders.count,folders.amount,folders.rows.find(r=>r.id==='A14').remaining],[1071,2,30,6]);
+console.log('PASS One A14 at 15 RS dollars across public prices, checkout and analytics.');

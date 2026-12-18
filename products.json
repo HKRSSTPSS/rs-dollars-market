@@ -144,25 +144,14 @@
   },
   {
     "code": "A14",
-    "name": "Chiikawa 紐扣文件夾",
+    "name": "紐扣文件夾",
     "price": 15,
     "unit": "件",
     "category": "文具類",
     "image": "./A14.webp",
-    "id": "A14-C",
-    "initial": 5,
-    "alias": "Chiikawa紐扣文件夾"
-  },
-  {
-    "code": "A14",
-    "name": "SANRIO 紐扣文件夾",
-    "price": 15,
-    "unit": "件",
-    "category": "文具類",
-    "image": "./A14.webp",
-    "id": "A14-S",
-    "initial": 3,
-    "alias": "SANRIO紐扣文件夾"
+    "id": "A14",
+    "initial": 8,
+    "alias": "紐扣文件夾 Chiikawa SANRIO A14-C A14-S"
   },
   {
     "code": "A15",

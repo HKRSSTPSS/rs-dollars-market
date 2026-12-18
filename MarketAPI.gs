@@ -4,11 +4,103 @@ const INITIAL = {"A01":26,"A02":64,"A03":59,"A04":66,"A05":56,"A06":45,"A07":127
 const STAFF = '__STAFF_VERIFIER__';
 const ADMIN = '__ADMIN_VERIFIER__';
 const SIZE = 36;
+// INITIAL is also the opening balance for archived split-variant transactions.
+const CATALOG = Object.assign({},INITIAL,{'A14':INITIAL['A14-C']+INITIAL['A14-S']});
+delete CATALOG['A14-C'];
+delete CATALOG['A14-S'];
+function legacyFolder_(sku){return sku==='A14-C'||sku==='A14-S';}
+// Project the two original balances at each transaction, without rewriting stored rows.
+// All new A14 events already have a pooled balance. Resets restore the adjusted totals.
+function pooledRows_(stored){
+  const stock={'A14-C':INITIAL['A14-C'],'A14-S':INITIAL['A14-S']};
+  const left=Object.assign({},stock);
+  return stored.map(r=>{
+    if(kind_(r)==='reset'){Object.assign(left,stock);return r;}
+    const sku=r[1];
+    if(!legacyFolder_(sku))return r;
+    const other=sku==='A14-C'?'A14-S':'A14-C',combined=r.slice();
+    combined[1]='A14';
+    left[sku]=r[6];
+    combined[6]=left[sku]+left[other];
+    if(kind_(r)==='stock'){
+      stock[sku]=r[7];
+      combined[7]+=stock[other];combined[8]+=stock[other];
+    }else if(kind_(r)==='sold'){
+      const otherSold=stock[other]-left[other];
+      combined[7]+=otherSold;combined[8]+=otherSold;
+    }
+    return combined;
+  });
+}
+function append_(p,prefix,stored,view,row){
+  const block=Math.floor(stored.length/SIZE);
+  stored.push(row);
+  if(stored!==view)view.push(row);
+  p.setProperty(prefix+block,JSON.stringify(stored.slice(block*SIZE)));
+}
+// Compatibility only for tills still displaying the previous two cards. Feed
+// those tabs a split view of each pooled operation until they refresh. The
+// authoritative log always has exactly one ID and sequence per operation.
+function splitView_(stored,removed){
+  const codes=['A14-C','A14-S'],totals=codes.map(k=>INITIAL[k]);
+  let left=totals.slice();
+  const sources=new Map(),soldAt=new Map(),display=new Map();
+  for(let i=0;i<stored.length;i++){
+    const r=stored[i],seq=i+1,k=kind_(r),index=codes.indexOf(r[1]);
+    if(k==='reset'){left=totals.slice();continue;}
+    if(index>=0){
+      left[index]=r[6];
+      if(k==='stock')totals[index]=r[7];
+      if(k==='sale')soldAt.set(r[0],index);
+      if(k==='sale'||(k==='sold'&&r[7]>r[8])){
+        const units=[0,0];units[index]=k==='sale'?1:r[7]-r[8];sources.set(seq,units);
+      }
+      continue;
+    }
+    if(r[1]!=='A14')continue;
+    const delta=[0,0],cuts=[[],[]];
+    if(k==='undo')delta[soldAt.get(r[5])]=-1;
+    else if(k==='stock'){
+      const diff=r[7]-r[8];
+      delta[0]=Math.max(diff,-left[0]);delta[1]=diff-delta[0];
+    }else if(k==='sold'&&r[7]<r[8]){
+      for(const [src,n] of removed.get(seq)){
+        const units=sources.get(src);
+        let rest=n;
+        for(let j=1;j>=0&&rest;j--){
+          const take=Math.min(units[j],rest);
+          if(take)cuts[j].push([src,take]);
+          delta[j]-=take;units[j]-=take;rest-=take;
+        }
+      }
+    }else{
+      const n=k==='sale'?1:r[7]-r[8];
+      delta[0]=Math.min(n,left[0]);delta[1]=n-delta[0];
+      sources.set(seq,delta.slice());
+      if(k==='sale')soldAt.set(r[0],delta[0]?0:1);
+    }
+    const parts=[];
+    for(let j=0;j<2;j++){
+      if(!delta[j])continue;
+      const part=r.slice();part[1]=codes[j];
+      if(parts.length)part[0]+='-part';
+      if(k==='stock'||k==='sold'){
+        part[8]=k==='stock'?totals[j]:totals[j]-left[j];
+        part[7]=part[8]+delta[j];
+      }
+      if(k==='stock')totals[j]+=delta[j];
+      left[j]+=k==='stock'?delta[j]:-delta[j];part[6]=left[j];
+      parts.push({row:part,removed:cuts[j].length?cuts[j]:undefined});
+    }
+    display.set(seq,parts);
+  }
+  return display;
+}
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 function doGet() {
-  return json_({service:'rs-market-v2',stockEdit:true,salesEdit:true,salesReset:true,ready:STAFF.length===43 && ADMIN.length===43});
+  return json_({service:'rs-market-v2',stockEdit:true,salesEdit:true,salesReset:true,mergedA14:true,ready:STAFF.length===43 && ADMIN.length===43});
 }
 // Original sale and undo rows have 7 fields. Inventory totals use 10 fields.
 // Sales corrections carry a distinct tag and remain a single atomic log append.
@@ -33,6 +125,12 @@ function reconciled_(rows) {
     if(delta>0){
       const item={seq:seq,units:delta};
       stack.push(item);
+      // Share the same unit object. Historical reductions still affect only
+      // their own variant. Pooled reductions can consume either variant.
+      if(legacyFolder_(r[1])){
+        if(!stacks.has('A14'))stacks.set('A14',[]);
+        stacks.get('A14').push(item);
+      }
       if(kind==='sale')byId.set(r[0],item);
     }else{
       let needed=-delta;
@@ -98,10 +196,14 @@ function doPost(e) {
     if(b.action==='sync'&&c.get(prefix)===String(since))return json_({ok:true,events:[]});
     const lock=b.action==='send'?LockService.getScriptLock():null;
     if(lock&&!lock.tryLock(10000))return json_({error:'busy'});
-    let rows=[],ok=true,reason;
+    let rows=[],stored=[],compat=false,ok=true,reason;
     try {
       const props=p.getProperties();
-      for(let i=0;props[prefix+i];i++)rows=rows.concat(JSON.parse(props[prefix+i]));
+      for(let i=0;props[prefix+i];i++)stored.push(...JSON.parse(props[prefix+i]));
+      compat=b.mergedA14!==true && stored.some(r=>r[1]==='A14');
+      const merged=b.mergedA14===true||compat;
+      const catalog=merged?CATALOG:INITIAL;
+      rows=merged?pooledRows_(stored):stored;
       if(since>rows.length)return json_({error:'login'});
       // The last reset sequence identifies the active round. Older queued operations
       // cannot be applied to this round, even after a reload with a fresh cursor.
@@ -110,9 +212,14 @@ function doPost(e) {
       if(epoch && b.client!==3)return json_({error:'login'});
       if(lock) {
         const o=b.order;
+        if(compat&&o&&legacyFolder_(o.sku)){
+          // Old per-variant stock and sales totals must never replace a shared total.
+          if(o.kind!=='sale'&&o.kind!=='undo')return json_({error:'invalid'});
+          o.sku='A14';
+        }
         const reset=!!o && o.kind==='reset';
         if(!o || o.device!==b.device || b.mode!==o.mode || typeof o.sku!=='string' ||
-          (reset?o.sku!=='*':!Object.prototype.hasOwnProperty.call(INITIAL,o.sku)) || typeof o.id!=='string' ||
+          (reset?o.sku!=='*':!Object.prototype.hasOwnProperty.call(catalog,o.sku)) || typeof o.id!=='string' ||
           !/^[0-9a-f]{32}$/.test(o.id) || typeof o.station!=='string' ||
           !/^[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 _-]{0,17}$/.test(o.station) ||
           !(['sale','stock','sold','reset'].includes(o.kind)?o.ref===null:o.kind==='undo'&&typeof o.ref==='string'&&/^[a-f0-9]{32}$/.test(o.ref)))
@@ -134,14 +241,12 @@ function doPost(e) {
           if(b.client!==3 || o.version!==rows.length || since!==o.version){ok=false;reason='stale';}
           else if(!rows.slice(epoch).some(r=>kind_(r)==='sale'||kind_(r)==='sold')){ok=false;reason='empty';}
           else {
-            const block=Math.floor(rows.length/SIZE);
-            rows.push([o.id,'*',Date.now(),o.station,b.device,null,0,null,null,o.version,'reset']);
-            p.setProperty(prefix+block,JSON.stringify(rows.slice(block*SIZE)));
+            append_(p,prefix,stored,rows,[o.id,'*',Date.now(),o.station,b.device,null,0,null,null,o.version,'reset']);
           }
         }else {
           // Every row carries the resulting balance. Stock edits also record the new
           // total, previous total and expected last sequence for this product.
-          let total=INITIAL[o.sku],qty,version=epoch;
+          let total=catalog[o.sku],qty,version=epoch;
           for(let i=rows.length-1;i>=0;i--){
             const r=rows[i];
             if(r[1]!==o.sku)continue;
@@ -160,41 +265,42 @@ function doPost(e) {
           }else if(o.ref) {
             const orig=rows.find((r,i)=>i>=epoch&&r[0]===o.ref);
             ok=!!orig && orig.length===7 && orig[1]===o.sku && orig[5]===null && (orig[4]===b.device||a.role==='admin') &&
-                qty<total && reconciled_(rows).byId.get(o.ref).units===1;
+                qty<total && reconciled_(stored).byId.get(o.ref).units===1;
           }else ok=qty>0;
           if(ok) {
-            const block=Math.floor(rows.length/SIZE);
             const balance=correction?total-value:edit?value-sold:qty+(o.ref?1:-1);
             const row=[o.id,o.sku,Date.now(),o.station,b.device,o.ref,balance];
             if(edit)row.push(value,correction?sold:total,version);
             if(correction)row.push('sold');
-            rows.push(row);
-            p.setProperty(prefix+block,JSON.stringify(rows.slice(block*SIZE)));
+            append_(p,prefix,stored,rows,row);
           }
         }
         c.put(prefix,String(rows.length),8);
       }
     } finally {if(lock)lock.releaseLock();}
-    const updates=rows.slice(since);
-    const removals=updates.some(r=>kind_(r)==='sold' && r[7]<r[8])?reconciled_(rows).removed:null;
-    // Carry forward only changed stock totals. Never copy an old remaining balance.
-    const totals={};
-    if(updates.some(r=>kind_(r)==='reset')){
-      for(let i=0;i<since;i++)if(kind_(rows[i])==='stock')totals[rows[i][1]]=rows[i][7];
-    }
-    const out=updates.map((r,i)=>{
-      const mine=r[4]===b.device,full=mine||a.role==='admin',seq=since+i+1;
-      const kind=kind_(r);
-      const event={seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:kind,at:full?r[2]:0,
-        station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6]};
-      if(kind==='reset'){event.totals=Object.assign({},totals);event.at=r[2];}
-      if(kind==='stock'){totals[r[1]]=r[7];event.total=r[7];event.previous=r[8];}
-      if(kind==='sold'){
-        event.sold=r[7];event.beforeSold=r[8];
-        if(removals)event.removed=removals.get(seq);
+    const source=compat?stored:rows;
+    const needCuts=(compat?stored:source.slice(since)).some(r=>kind_(r)==='sold'&&r[7]<r[8]);
+    const removals=needCuts?reconciled_(stored).removed:new Map();
+    const split=compat?splitView_(stored,removals):null;
+    const totals={},out=[];
+    const start=source.slice(since).some(r=>kind_(r)==='reset')?0:since;
+    for(let i=start;i<source.length;i++){
+      const seq=i+1;
+      for(const part of (split&&split.get(seq))||[{row:source[i],removed:removals.get(seq)}]){
+        const r=part.row,kind=kind_(r);
+        if(kind==='stock')totals[r[1]]=r[7];
+        if(i<since)continue;
+        const mine=r[4]===b.device,full=mine||a.role==='admin';
+        const event={seq:seq,id:full?r[0]:'change-'+seq,sku:r[1],kind:kind,at:full?r[2]:0,
+          station:full?r[3]:'',mine:mine,ref:r[5],remaining:r[6]};
+        if(kind==='reset'){event.totals=Object.assign({},totals);event.at=r[2];}
+        if(kind==='stock'){event.total=r[7];event.previous=r[8];}
+        if(kind==='sold'){
+          event.sold=r[7];event.beforeSold=r[8];event.removed=part.removed;
+        }
+        out.push(event);
       }
-      return event;
-    });
+    }
     return json_(Object.assign({ok:ok,events:out,reason:reason},b.action==='login'?a:{}));
   }catch(err){return json_({error:'unavailable'});}
 }

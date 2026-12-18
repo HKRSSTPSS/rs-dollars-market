@@ -22,7 +22,7 @@ async function send(body:object){
   const ctrl=new AbortController();
   const timer=setTimeout(()=>ctrl.abort(),18000);
   try{
-    const res=await fetch(await endpoint(),{method:'POST',body:JSON.stringify({...body,client:3}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal,headers:{'Content-Type':'text/plain;charset=utf-8'}});
+    const res=await fetch(await endpoint(),{method:'POST',body:JSON.stringify({...body,client:3,mergedA14:true}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal,headers:{'Content-Type':'text/plain;charset=utf-8'}});
     if(!res.ok)throw Error('server');
     return await res.json() as Reply & {service?:string;ready?:boolean};
   }finally{clearTimeout(timer)}

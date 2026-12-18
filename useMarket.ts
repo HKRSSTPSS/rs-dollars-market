@@ -143,7 +143,20 @@ export function useMarket(){
       const saved=JSON.parse(read('pending'));
       const list:Order[]=(Array.isArray(saved)?saved:[saved]).filter(o=>o?.device===c.device&&['live','practice'].includes(o.mode));
       if(list.length){
-        queue.current=list;setOrders(list);hold(true);m=list[0].mode;
+        // Reuse the original request ID when a pre-merge tap or undo needs a retry.
+        // A one-variant stocktake is not a valid total for the combined item.
+        const restored:Order[]=[];
+        for(const o of list){
+          if(o.sku==='A14-C'||o.sku==='A14-S'){
+            if(o.kind==='stock'||o.kind==='sold'){
+              setIssue('A14 已合併。舊款式的待確認修改不會重送，請核對紐扣文件夾的總庫存及銷量。');
+              continue;
+            }
+            o.sku='A14';
+          }
+          restored.push(o);
+        }
+        replace(restored);hold(restored.length>0);m=list[0].mode;
       }
     }catch{}
     setMode(m);

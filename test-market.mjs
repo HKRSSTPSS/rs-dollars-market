@@ -24,7 +24,7 @@ const mock={
 };
 vm.createContext(mock);vm.runInContext(source,mock);
 const id=()=>randomUUID().replaceAll('-','');
-const payload=(b)=>mock.doPost({postData:{contents:JSON.stringify({client:3,mode:'live',since:0,...b})}});
+const payload=(b)=>mock.doPost({postData:{contents:JSON.stringify({client:3,mergedA14:true,mode:'live',since:0,...b})}});
 const actor=pin=>{
  const device=id();
  const a=payload({device,action:'login',pin});
@@ -40,17 +40,17 @@ function send(user,sku,ref=null,mode='live',key=id(),since=0){
    station:'收銀台 01',kind:ref?'undo':'sale',ref}});
 }
 const sync=(a,mode='live',since=0)=>payload({...a,mode,action:'sync',since});
-const sku='A14-S',test=id();
+const sku='A14',test=id();
 assert(send(staff,sku,null,'practice',test).ok);
 assert(send(staff,sku,null,'practice',test).ok);
-assert(!send(staff,'A14-C',null,'practice',test).ok);
+assert(!send(staff,'A15',null,'practice',test).ok);
 assert.equal(sync(admin,'practice').events.length,1);
 assert.equal(sync(other,'practice').events[0].station,'');
-assert.equal(sync(other,'practice').events[0].remaining,2);
+assert.equal(sync(other,'practice').events[0].remaining,7);
 assert(!send(other,sku,test,'practice').ok);
 assert(send(admin,sku,test,'practice').ok);
 assert(!send(staff,sku,test,'practice').ok);
-assert.equal(sync(staff,'practice',1).events[0].remaining,3);
+assert.equal(sync(staff,'practice',1).events[0].remaining,8);
 assert.equal(sync(admin).events.length,0);
 let n=0;
 for(const p of catalog) {
@@ -63,10 +63,10 @@ for(const p of catalog) {
 }
 assert.equal(n,1071);const events=sync(admin).events;
 assert.equal(events.length,n);
-assert.equal(events.filter(e=>e.remaining===0).length,51);
+assert.equal(events.filter(e=>e.remaining===0).length,50);
 assert.equal(events.reduce((a,e)=>a+catalog.find(p=>e.sku===p.id).price,0),15353);
 assert.equal(sync(staff,'practice').events.length,2);
-assert(!locked);assert(locks>=n+51);
+assert(!locked);assert(locks>=n+50);
 assert(send(admin,sku,events.find(e=>e.sku===sku).id).ok);
 assert.equal(sync(staff,'live',n).events[0].remaining,1);
 assert(send(staff,sku).ok);
@@ -74,7 +74,7 @@ assert(!send(other,sku).ok);
 assert.equal(sync(admin,'live',n+2).events.length,0);
 cache.clear();
 assert.equal(sync(admin).events.length,n+2);
-console.log('OK: 51 product variants, 1071 units, 15353 RS dollars, permissions, locks, sold out, retry, undo, resale, incremental sync, cache loss, separate ledgers. Bytes', Buffer.byteLength(JSON.stringify(Object.fromEntries(props))));
+console.log('OK: 50 products, 1071 units, 15353 RS dollars, permissions, locks, sold out, retry, undo, resale, incremental sync, cache loss, separate ledgers. Bytes', Buffer.byteLength(JSON.stringify(Object.fromEntries(props))));
 
 // Stocktake runs against the same locked log, including the prior schema's sales and refunds.
 const edit=(user,sku,total,version,key=id(),mode='practice',since=0)=>
@@ -84,13 +84,13 @@ assert.equal(payload({action:'health'}).stockEdit,true);
 assert.equal(edit(staff,sku,9,2).error,'forbidden');
 for(const invalid of [-1,0.5,'2',null,1000000,undefined])assert.equal(edit(admin,sku,invalid,2).error,'invalid');
 assert.equal(edit(admin,sku,6,-1).error,'invalid');
-assert.equal(edit(admin,sku,3,2).reason,'same');
+assert.equal(edit(admin,sku,8,2).reason,'same');
 assert.equal(sync(admin,'practice').events.length,2);
 const idStock=id();
 const soldOut=edit(admin,sku,0,2,idStock,'practice',2);
 assert(soldOut.ok);
 const zero=soldOut.events[0];
-assert.deepEqual([zero.kind,zero.previous,zero.total,zero.remaining,zero.seq],['stock',3,0,0,3]);
+assert.deepEqual([zero.kind,zero.previous,zero.total,zero.remaining,zero.seq],['stock',8,0,0,3]);
 assert.equal(sync(staff,'practice',2).events[0].remaining,0);
 assert(!send(other,sku,null,'practice').ok);
 assert(!send(admin,sku,idStock,'practice').ok);
@@ -120,8 +120,8 @@ assert(!send(staff,sku,sale,'practice').ok);
 assert(edit(admin,sku,0,2,idStock).ok);
 assert.equal(sync(admin,'practice').events.length,8);
 assert.equal(sync(admin,'live').events.length,n+2);
-assert.equal(edit(admin,sku,2,n+2,id(),'live').reason,'below');
-assert(edit(admin,sku,4,n+2,id(),'live').ok);
+assert.equal(edit(admin,sku,7,n+2,id(),'live').reason,'below');
+assert(edit(admin,sku,9,n+2,id(),'live').ok);
 assert.equal(sync(other,'live',n+2).events[0].remaining,1);
 assert(send(staff,sku).ok);
 assert(!send(other,sku).ok);
@@ -194,3 +194,67 @@ assert.deepEqual(replay[11].removed,[[11,1],[10,2]]);
 assert.equal(sync(admin,'live').events.length,n+4);
 assert(!locked);
 console.log('PASS Correct sales up/down, masked events, idempotency, reject duplicate undo, conflict guard, independent archives, three resets and old queue rejection.');
+
+// Exercise an actual v2.3 split ledger, then append v2.4 operations to the same
+// partially filled storage block. The original rows must remain byte-for-byte intact.
+props.clear();cache.clear();
+const till=actor(staffPw),manager=actor(adminPw),poolTill=actor(staffPw);
+const sendOld=(who,sku,kind,version,more={})=>payload({...who,mergedA14:false,action:'send',order:{
+  id:id(),station:'舊收銀台',device:who.device,mode:'live',kind,sku,ref:null,version,...more}});
+const cID=id(),sID=id();
+assert(sendOld(till,'A14-C','sale',0,{id:cID}).ok);
+assert(sendOld(till,'A14-S','sale',0,{id:sID}).ok);
+assert(sendOld(manager,'A14-C','sold',1,{sold:0}).ok); // C removed, S still active
+assert(sendOld(manager,'A14-C','stock',3,{total:7}).ok);
+assert(sendOld(manager,'A14-S','stock',2,{total:4}).ok);
+assert(sendOld(manager,'A14-S','sold',5,{sold:2}).ok);
+const oldRows=JSON.parse(props.get('L0'));
+const merged=sync(manager).events;
+assert.deepEqual(merged.map(e=>e.sku),Array(6).fill('A14'));
+assert.deepEqual(merged.map(e=>e.remaining),[7,6,7,9,10,9]);
+assert.deepEqual(merged[2].removed,[[1,1]]);
+assert.deepEqual(merged.slice(3,5).map(e=>[e.previous,e.total]),[[8,10],[10,11]]);
+assert.deepEqual([merged[5].beforeSold,merged[5].sold],[1,2]);
+assert(!send(till,'A14',cID).ok);
+assert(send(till,'A14',null,'live',sID).ok);
+assert.equal(sync(manager).events.length,6);
+assert(send(till,'A14',sID).ok);
+assert(!send(till,'A14',sID).ok);
+assert.equal(sync(poolTill,'live',6).events[0].remaining,10);
+const postID=id();
+assert(send(poolTill,'A14',null,'live',postID).ok);
+assert.equal(sync(manager).events.at(-1).remaining,9);
+assert.equal(send(till,'A14-C').error,'invalid');
+assert.equal(send(till,'A14-S').error,'invalid');
+assert.deepEqual(JSON.parse(props.get('L0')).slice(0,6),oldRows);
+const trim=write(manager,'sold','A14',8,{sold:0},0,8,'live');
+assert.deepEqual(trim.events[0].removed,[[8,1],[6,1]]);
+assert.equal(trim.events[0].remaining,11);
+assert(!send(poolTill,'A14',postID).ok);
+const marker=write(manager,'reset','*',9,{},0,9,'live').events[0];
+assert.deepEqual(marker.totals,{A14:11});
+assert.equal(write(till,'sale','A14',10,{},10,10,'live').events[0].remaining,10);
+assert.equal(write(manager,'stock','A14',11,{total:1},10,11,'live').events[0].remaining,0);
+assert(!write(poolTill,'sale','A14',12,{},10,12,'live').ok);
+assert.equal(sync(manager,'practice').events.length,0);
+assert.deepEqual(JSON.parse(props.get('L0')).slice(0,6),oldRows);
+console.log('PASS Pool A14 variant balances, preserve pre-merge row identities and stocktakes, targeted undo, corrections, reset and last unit.');
+const legacyRead=(who,since=0)=>payload({...who,mergedA14:false,action:'sync',since});
+const oldDisplay=legacyRead(manager).events;
+assert(!oldDisplay.some(e=>e.sku==='A14'));
+assert.deepEqual(oldDisplay.find(e=>e.kind==='reset').totals,{'A14-C':7,'A14-S':4});
+assert.equal(oldDisplay.filter(e=>e.seq===12).reduce((n,e)=>n+e.remaining,0),0);
+assert.equal(legacyRead(till,10).events[0].remaining,6);
+const nextRound=write(manager,'reset','*',12,{},10,12,'live');
+assert.deepEqual(nextRound.events[0].totals,{A14:1});
+assert.equal(legacyRead(till,12).events[0].totals['A14-C'],1);
+const oldTap=id();
+const continued=payload({...till,mergedA14:false,action:'send',since:13,order:{id:oldTap,device:till.device,station:'舊收銀台',mode:'live',sku:'A14-C',ref:null,epoch:13,kind:'sale'}});
+assert(continued.ok);
+assert.equal(continued.events[0].sku,'A14-C');
+assert.equal(sync(manager,'live',13).events[0].remaining,0);
+assert(!write(poolTill,'sale','A14',14,{},13,14,'live').ok);
+assert(write(manager,'undo','A14',14,{ref:oldTap},13,14,'live').ok);
+assert.equal(legacyRead(till,14).events[0].remaining,1);
+assert.equal(sync(manager,'live',14).events[0].remaining,1);
+console.log('PASS Upgraded and unrefreshed tills share one last unit, one reversal, consistent balances, and the same sequence cursor.');
